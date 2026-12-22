@@ -4,31 +4,14 @@ import json
 import os
 import queue
 import re
+import sys
 import threading
 import time
+import webbrowser
+import winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-import subprocess
-
-def detect_ch340_port(default_port: str = "COM36") -> str:
-    env_port = os.environ.get("IMU_COM", "").strip()
-    if env_port:
-        return env_port
-    try:
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-WmiObject Win32_PnPEntity | Where-Object { $_.Name -match 'CH340.*\\(COM\\d+\\)' } | Select-Object -First 1).Name"],
-            timeout=3, text=True, stderr=subprocess.DEVNULL
-        )
-        m = re.search(r"COM\d+", out)
-        if m:
-            return m.group(0)
-    except Exception:
-        pass
-    return default_port
-
-PORT_NAME = detect_ch340_port("COM37")
 BAUD_RATE = 115200
 HTTP_HOST = "127.0.0.1"
 HTTP_PORT = 8765
@@ -74,10 +57,44 @@ DATA_RE = re.compile(
 )
 
 
+def list_serial_ports():
+    """Fast (<1ms) registry scan of all active Windows COM ports, prioritizing CH340/USB."""
+    ports = []
+    try:
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM")
+        i = 0
+        while True:
+            try:
+                dev_name, com_name, _ = winreg.EnumValue(key, i)
+                is_ch340 = ("CH341" in dev_name.upper()) or ("CH340" in dev_name.upper()) or ("VCP" in dev_name.upper())
+                ports.append({"port": com_name, "device": dev_name, "priority": 0 if is_ch340 else 1})
+                i += 1
+            except OSError:
+                break
+        winreg.CloseKey(key)
+    except Exception:
+        pass
+    ports.sort(key=lambda x: (x["priority"], int(re.sub(r"\D", "", x["port"]) or 999)))
+    return ports
+
+
+def pick_best_port(preferred: str = "") -> str:
+    env_port = os.environ.get("IMU_COM", "").strip()
+    if env_port:
+        return env_port
+    ports = list_serial_ports()
+    if preferred and any(p["port"].upper() == preferred.upper() for p in ports):
+        return preferred.upper()
+    if ports:
+        return ports[0]["port"]
+    return preferred or "COM36"
+
+
 class SerialHub:
-    def __init__(self, com_port: str, baud: int):
-        self.com_port = com_port
+    def __init__(self, baud: int):
         self.baud = baud
+        self.com_port = pick_best_port()
+        self.manual_port = False
         self.handle = None
         self.lock = threading.Lock()
         self.clients = set()
@@ -88,18 +105,32 @@ class SerialHub:
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
 
+    def switch_port(self, new_port: str):
+        self.manual_port = bool(new_port and new_port.upper() != "AUTO")
+        if self.manual_port:
+            self.com_port = new_port.upper()
+        else:
+            self.com_port = pick_best_port()
+        self._close()
+
     def _open(self) -> bool:
+        if not self.manual_port:
+            self.com_port = pick_best_port(self.com_port)
         h = k32.CreateFileW(
             f"\\\\.\\{self.com_port}",
-            0xC0000000,  # GENERIC_READ | GENERIC_WRITE
+            0xC0000000,
             0,
             None,
-            3,  # OPEN_EXISTING
+            3,
             0,
             None,
         )
         if h == wintypes.HANDLE(-1).value:
-            self.last_error = f"无法打开 {self.com_port} (err={ctypes.get_last_error()})"
+            err = ctypes.get_last_error()
+            if err == 5:
+                self.last_error = f"{self.com_port} 被其他串口助手占用，请先关闭其他串口软件"
+            else:
+                self.last_error = f"等待连接 {self.com_port} (err={err})"
             return False
 
         dcb = DCB()
@@ -206,7 +237,7 @@ class SerialHub:
                         "port": self.com_port,
                         "error": self.last_error,
                     })
-                    time.sleep(1.0)
+                    time.sleep(0.8)
                     continue
                 pending = b""
 
@@ -224,12 +255,21 @@ class SerialHub:
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX_PATH = os.path.join(BASE_DIR, "index.html")
-HUB = SerialHub(PORT_NAME, BAUD_RATE)
+HUB = SerialHub(BAUD_RATE)
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
+
+    def _send_json(self, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -242,6 +282,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+
+        if parsed.path == "/ports":
+            self._send_json({
+                "current": HUB.com_port,
+                "connected": HUB.connected,
+                "ports": list_serial_ports(),
+            })
+            return
+
+        if parsed.path == "/set_port":
+            qs = parse_qs(parsed.query)
+            p = qs.get("port", ["AUTO"])[0]
+            HUB.switch_port(p)
+            self._send_json({"ok": True, "port": HUB.com_port})
             return
 
         if parsed.path == "/events":
@@ -280,12 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             c = qs.get("c", [""])[0]
             ok = HUB.send_cmd(c) if c else False
-            body = json.dumps({"ok": ok, "cmd": c}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_json({"ok": ok, "cmd": c})
             return
 
         self.send_response(404)
@@ -293,6 +343,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"[IMU Monitor] Serving http://{HTTP_HOST}:{HTTP_PORT}  (Serial: {PORT_NAME} @ {BAUD_RATE})", flush=True)
     server = ThreadingHTTPServer((HTTP_HOST, HTTP_PORT), Handler)
+    url = f"http://{HTTP_HOST}:{HTTP_PORT}"
+    print(f"[IMU Monitor] Serving {url}  (Auto Serial: {HUB.com_port} @ {BAUD_RATE})", flush=True)
+    if "--open" in sys.argv:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     server.serve_forever()

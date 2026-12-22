@@ -121,6 +121,10 @@
       <div class="title">
         <span>BMI270 实时姿态 &amp; 步进电机映射上位机</span>
         <span class="pill"><span id="conn-dot" class="dot"></span><span id="conn-txt">连接中...</span></span>
+        <select id="port-sel" onchange="switchPort(this.value)" style="padding:4px 8px;font-size:12px;">
+          <option value="AUTO">自动识别 CH340</option>
+        </select>
+        <button onclick="refreshPorts()" style="padding:4px 8px;font-size:12px;">刷新串口</button>
         <span class="pill" id="fps-txt">0 Hz</span>
       </div>
       <div class="btns">
@@ -241,6 +245,31 @@
       const map = { roll: "1", pitch: "2", yaw: "3" };
       if (map[val]) sendCmd(map[val]);
     }
+
+    async function refreshPorts() {
+      try {
+        const res = await fetch("/ports");
+        const j = await res.json();
+        const sel = document.getElementById("port-sel");
+        const cur = sel.value;
+        sel.innerHTML = '<option value="AUTO">自动识别 CH340</option>';
+        (j.ports || []).forEach(p => {
+          const opt = document.createElement("option");
+          opt.value = p.port;
+          opt.textContent = `${p.port}${p.priority === 0 ? " (CH340)" : ""}`;
+          sel.appendChild(opt);
+        });
+        if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+      } catch (e) {}
+    }
+
+    async function switchPort(port) {
+      try {
+        await fetch(`/set_port?port=${encodeURIComponent(port)}`);
+        addLog(`切换串口 -> ${port}`);
+      } catch (e) {}
+    }
+    refreshPorts();
 
     function addLog(msg) {
       const box = document.getElementById("log-box");
