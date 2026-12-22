@@ -9,7 +9,9 @@
 
 #define RAD_TO_DEG        57.2957795f
 #define MOTOR_FULL_STEPS  400.0f   /* 36HM1503A4: 0.9 deg/step = 400 full steps/rev */
-#define ANGLE_DEADBAND    0.35f
+#define ANGLE_DEADBAND    0.35f    /* deg: ignore tiny stationary jitter */
+#define ANGLE_LIMIT_DEG   15.0f    /* +/-15 deg limit: hold at +/-15 deg if exceeded */
+#define DEFAULT_RATIO     1.0f     /* 1:1 follow (board +/-15 deg -> motor +/-15 deg) */
 
 typedef enum {
     AXIS_ROLL  = 0,
@@ -27,7 +29,7 @@ static float       s_yaw      = 0.0f;
 static float       s_zero_ref = 0.0f;
 
 static ctrl_axis_t s_axis     = AXIS_ROLL;
-static float       s_ratio    = 2.0f; /* 2:1 makes small hand tilts super obvious */
+static float       s_ratio    = DEFAULT_RATIO; /* 1:1 follow, press 'i' to invert */
 static float       s_last_cmd_deg = 0.0f;
 static uint8_t     s_spread   = 0U;
 
@@ -195,7 +197,8 @@ int main(void)
         if ((uint32_t)(now - last_sample_ms) >= 5U) {
             float dt = (float)(now - last_sample_ms) * 0.001f;
             bmi270_scaled_t s;
-            float acc_roll, acc_pitch, rel_deg, steps_per_deg;
+            float acc_roll, acc_pitch, rel_deg, cmd_deg, steps_per_deg;
+            uint8_t at_limit;
 
             last_sample_ms = now;
             bmi270_read_scaled(&s, s_gx_bias, s_gy_bias, s_gz_bias);
@@ -209,11 +212,23 @@ int main(void)
                 s_yaw += s.gz_dps * dt;
             }
 
-            rel_deg = (get_active_angle() - s_zero_ref) * s_ratio;
-            if (fabsf(rel_deg - s_last_cmd_deg) >= ANGLE_DEADBAND) {
-                s_last_cmd_deg = rel_deg;
+            /* Clamp input angle to [-15, +15] deg; hold at +/-15 deg when exceeded */
+            rel_deg = get_active_angle() - s_zero_ref;
+            at_limit = 0U;
+            if (rel_deg > ANGLE_LIMIT_DEG) {
+                rel_deg  = ANGLE_LIMIT_DEG;
+                at_limit = 1U;
+            } else if (rel_deg < -ANGLE_LIMIT_DEG) {
+                rel_deg  = -ANGLE_LIMIT_DEG;
+                at_limit = 1U;
+            }
+            cmd_deg = rel_deg * s_ratio;
+
+            if ((fabsf(cmd_deg - s_last_cmd_deg) >= ANGLE_DEADBAND) ||
+                (at_limit && (cmd_deg != s_last_cmd_deg))) {
+                s_last_cmd_deg = cmd_deg;
                 steps_per_deg  = (MOTOR_FULL_STEPS * (float)tmc2209_get_microsteps()) / 360.0f;
-                tmc2209_set_target_step((int32_t)(rel_deg * steps_per_deg));
+                tmc2209_set_target_step((int32_t)(cmd_deg * steps_per_deg));
             }
 
             tmc2209_update_200hz();
