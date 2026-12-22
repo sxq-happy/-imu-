@@ -1,0 +1,6 @@
+*.pdf binary
+*.bin binary
+*.jpg binary
+*.png binary
+*.hex text eol=crlf
+*.bat text eol=crlf
