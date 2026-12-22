@@ -2,6 +2,8 @@
 
 基于 **STM32F103C8T6 + TMC2209 + BMI270** 的一体式静音步进电机驱动模组：Type-C 5V 供电一线通（板载升压 12V 驱动电机 + CH340N 串口调试），可根据陀螺仪左右倾角（Roll / Pitch / Yaw）平滑、静音地实时控制步进电机步数。
 
+![整机实物联调](Hardware/real_system_rig.jpg)
+![焊接实物近景](Hardware/real_pcb_closeup.jpg)
 ![PCB 3D 预览](Hardware/pcb_3d_preview.jpg)
 
 ---
