@@ -365,15 +365,16 @@
       const p = pitchDeg * Math.PI / 180;
       const y = yawDeg * Math.PI / 180;
       let [x, yy, z] = pt;
-      // Rotate X (roll)
-      let y1 = yy * Math.cos(r) - z * Math.sin(r);
-      let z1 = yy * Math.sin(r) + z * Math.cos(r);
-      let x1 = x;
-      // Rotate Y (pitch)
-      let x2 = x1 * Math.cos(p) + z1 * Math.sin(p);
-      let z2 = -x1 * Math.sin(p) + z1 * Math.cos(p);
-      let y2 = y1;
-      // Rotate Z (yaw)
+      // PCB frame (+X right, +Y forward toward green terminal, +Z up):
+      // 1. Roll (left/right tilt) rotates around +Y axis
+      let x1 = x * Math.cos(r) + z * Math.sin(r);
+      let z1 = -x * Math.sin(r) + z * Math.cos(r);
+      let y1 = yy;
+      // 2. Pitch (front/back tilt) rotates around +X axis
+      let y2 = y1 * Math.cos(p) - z1 * Math.sin(p);
+      let z2 = y1 * Math.sin(p) + z1 * Math.cos(p);
+      let x2 = x1;
+      // 3. Yaw rotates around +Z axis
       let x3 = x2 * Math.cos(y) - y2 * Math.sin(y);
       let y3 = x2 * Math.sin(y) + y2 * Math.cos(y);
       let z3 = z2;
