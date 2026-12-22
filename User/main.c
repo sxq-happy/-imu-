@@ -84,12 +84,12 @@ static void calibrate_stationary_zero(uint8_t save_to_flash)
     az = sum_az / 100.0f;
 
     /*
-     * PCB coordinate frame (matches silkscreen: +X right, +Y forward/green terminal, +Z up):
-     *   Roll  (left/right tilt, around +Y): +gy rotates +Z toward +X -> right side down -> ax < 0
-     *   Pitch (front/back tilt, around +X): +gx rotates +Y toward +Z -> nose (+Y) up   -> ay > 0
+     * Physical BMI270 die orientation on this PCB (verified on live hardware!):
+     *   Left/Right tilt of PCB changes ay & gx -> Roll  (default motor control axis!)
+     *   Front/Back tilt of PCB changes ax & gy -> Pitch
      */
-    s_roll       = atan2f(-ax, az) * RAD_TO_DEG;
-    s_pitch      = atan2f(ay, sqrtf(ax * ax + az * az)) * RAD_TO_DEG;
+    s_roll       = atan2f(ay, az) * RAD_TO_DEG;
+    s_pitch      = atan2f(-ax, sqrtf(ay * ay + az * az)) * RAD_TO_DEG;
     s_yaw        = 0.0f;
     s_zero_roll  = s_roll;
     s_zero_pitch = s_pitch;
@@ -232,10 +232,10 @@ int main(void)
         s_ratio      = (cal.ratio == 0.0f) ? DEFAULT_RATIO : cal.ratio;
         s_axis       = (cal.axis <= 2U) ? (ctrl_axis_t)cal.axis : AXIS_ROLL;
 
-        /* Initialize current attitude immediately from gravity (+X right, +Y forward, +Z up) */
+        /* Initialize current attitude from gravity (verified physical BMI270 axes) */
         bmi270_read_scaled(&s0, s_gx_bias, s_gy_bias, s_gz_bias);
-        s_roll  = atan2f(-s0.ax_g, s0.az_g) * RAD_TO_DEG;
-        s_pitch = atan2f(s0.ay_g, sqrtf(s0.ax_g * s0.ax_g + s0.az_g * s0.az_g)) * RAD_TO_DEG;
+        s_roll  = atan2f(s0.ay_g, s0.az_g) * RAD_TO_DEG;
+        s_pitch = atan2f(-s0.ax_g, sqrtf(s0.ay_g * s0.ay_g + s0.az_g * s0.az_g)) * RAD_TO_DEG;
         s_yaw   = 0.0f;
         s_last_cmd_deg = 0.0f;
         tmc2209_set_current_step(0);
@@ -330,12 +330,12 @@ int main(void)
             last_sample_ms = now;
             bmi270_read_scaled(&s, s_gx_bias, s_gy_bias, s_gz_bias);
 
-            /* PCB frame (+X right, +Y forward, +Z up): Roll around +Y, Pitch around +X */
-            acc_roll  = atan2f(-s.ax_g, s.az_g) * RAD_TO_DEG;
-            acc_pitch = atan2f(s.ay_g, sqrtf(s.ax_g * s.ax_g + s.az_g * s.az_g)) * RAD_TO_DEG;
+            /* Verified physical BMI270 axes: Roll = Left/Right (ay, gx), Pitch = Front/Back (ax, gy) */
+            acc_roll  = atan2f(s.ay_g, s.az_g) * RAD_TO_DEG;
+            acc_pitch = atan2f(-s.ax_g, sqrtf(s.ay_g * s.ay_g + s.az_g * s.az_g)) * RAD_TO_DEG;
 
-            s_roll  = 0.98f * (s_roll  + s.gy_dps * dt) + 0.02f * acc_roll;
-            s_pitch = 0.98f * (s_pitch + s.gx_dps * dt) + 0.02f * acc_pitch;
+            s_roll  = 0.98f * (s_roll  + s.gx_dps * dt) + 0.02f * acc_roll;
+            s_pitch = 0.98f * (s_pitch + s.gy_dps * dt) + 0.02f * acc_pitch;
             if (fabsf(s.gz_dps) > 0.50f) {
                 s_yaw += s.gz_dps * dt;
             }
