@@ -45,8 +45,15 @@
       padding: 7px 12px; font-size: 13px; cursor: pointer; transition: 0.15s;
     }
     button:hover { background: #243560; border-color: var(--cyan); }
-    button.primary { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
-    button.primary:hover { background: #0369a1; }
+    button.primary { background: #16a34a; border-color: #4ade80; font-weight: 700; }
+    button.primary:hover { background: #15803d; }
+    button.accent { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
+    button.accent:hover { background: #0369a1; }
+    .lim-badge {
+      display: none; padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+      background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.5);
+    }
+    .lim-badge.show { display: inline-block; }
 
     .grid-top {
       display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; margin-bottom: 14px;
@@ -117,8 +124,12 @@
         <span class="pill" id="fps-txt">0 Hz</span>
       </div>
       <div class="btns">
-        <button class="primary" onclick="sendCmd('c')">🔄 静止校准零偏 (发 c)</button>
-        <button onclick="sendCmd('z')">🎯 偏航角归零 Yaw=0 (发 z)</button>
+        <button class="primary" onclick="sendCmd('s')">📌 标定静止为 0°（写入 Flash 永久保存）</button>
+        <button class="accent" onclick="sendCmd('z')">🎯 临时归零 (z)</button>
+        <button onclick="sendCmd('i')">🔁 反转方向 (i)</button>
+        <button onclick="sendCmd('e')">⚡ 使能/释放 (e)</button>
+        <button onclick="sendCmd('t')">🧪 ±15° 自检 (t)</button>
+        <button onclick="sendCmd('d')">🔍 诊断 (d)</button>
         <button id="pause-btn" onclick="togglePause()">⏸ 暂停波形</button>
       </div>
     </div>
@@ -151,31 +162,24 @@
 
       <div class="card">
         <div class="card-hd">
-          <span>36HM1503A4 步进电机同步模拟（0.9° · 16细分）</span>
-          <span style="font-size:12px;color:var(--muted)">6400 步/圈</span>
+          <span>36HM1503A4 步进电机实时状态（限幅 ±15° · 16细分）</span>
+          <span id="lim-badge" class="lim-badge">🔒 已达 ±15° 限位保持</span>
         </div>
         <div class="card-bd">
           <div class="motor-controls">
-            <label>控制轴:
-              <select id="ctrl-axis">
-                <option value="roll" selected>Roll（左右倾角）</option>
-                <option value="pitch">Pitch（前后倾角）</option>
-                <option value="yaw">Yaw（水平转向）</option>
+            <label>STM32 控制轴:
+              <select id="ctrl-axis" onchange="onAxisChange(this.value)">
+                <option value="roll" selected>Roll（左右倾角 · 发1）</option>
+                <option value="pitch">Pitch（前后倾角 · 发2）</option>
+                <option value="yaw">Yaw（水平转向 · 发3）</option>
               </select>
             </label>
-            <label>倍率:
-              <select id="ctrl-ratio">
-                <option value="1" selected>1:1 跟随</option>
-                <option value="2">2:1 放大</option>
-                <option value="4">4:1 放大</option>
-                <option value="-1">-1:1 自稳反向</option>
-              </select>
-            </label>
+            <span style="color:var(--green);font-weight:600">有效区间: -15° ~ +15° (超限锁定)</span>
           </div>
           <canvas id="cvMotor" width="460" height="250"></canvas>
           <div class="motor-stats">
-            <div class="stat-sm">目标电机角度<b id="m-deg">0.00°</b></div>
-            <div class="stat-sm">目标微步步数 (16细分)<b id="m-steps">0 steps</b></div>
+            <div class="stat-sm">限幅后电机角度<b id="m-deg">0.00°</b></div>
+            <div class="stat-sm">STM32 实测步数 (当前/目标)<b id="m-steps">0 / 0</b></div>
           </div>
         </div>
       </div>
@@ -225,12 +229,18 @@
       roll: 0, pitch: 0, yaw: 0,
       ax: 0, ay: 0, az: 1,
       gx: 0, gy: 0, gz: 0,
+      stepCur: 0, stepTgt: 0,
       paused: false,
       history: [],
       maxPts: 240,
       pktCount: 0,
       motorAngle: 0
     };
+
+    function onAxisChange(val) {
+      const map = { roll: "1", pitch: "2", yaw: "3" };
+      if (map[val]) sendCmd(map[val]);
+    }
 
     function addLog(msg) {
       const box = document.getElementById("log-box");
@@ -272,6 +282,10 @@
         state.roll = d.roll; state.pitch = d.pitch; state.yaw = d.yaw;
         state.ax = d.ax; state.ay = d.ay; state.az = d.az;
         state.gx = d.gx; state.gy = d.gy; state.gz = d.gz;
+        if (d.step_cur !== null && d.step_cur !== undefined) {
+          state.stepCur = d.step_cur;
+          state.stepTgt = d.step_tgt;
+        }
         state.pktCount++;
         if (!state.paused) {
           state.history.push({ r: d.roll, p: d.pitch, y: d.yaw });
@@ -394,15 +408,16 @@
 
     function drawMotor() {
       const axis = document.getElementById("ctrl-axis").value;
-      const ratio = parseFloat(document.getElementById("ctrl-ratio").value);
       const srcAngle = state[axis];
-      const targetAngle = srcAngle * ratio;
-      // Smooth follow animation
-      state.motorAngle += (targetAngle - state.motorAngle) * 0.25;
+      const clamped = Math.max(-15, Math.min(15, srcAngle));
+      const atLimit = Math.abs(srcAngle) > 15.0;
+      document.getElementById("lim-badge").classList.toggle("show", atLimit);
 
-      const steps = Math.round(targetAngle * (6400 / 360));
-      document.getElementById("m-deg").textContent = `${targetAngle.toFixed(2)}°`;
-      document.getElementById("m-steps").textContent = `${steps} steps`;
+      // Smooth follow animation
+      state.motorAngle += (clamped - state.motorAngle) * 0.3;
+
+      document.getElementById("m-deg").textContent = `${clamped.toFixed(2)}°`;
+      document.getElementById("m-steps").textContent = `${state.stepCur} / ${state.stepTgt}`;
 
       ctxM.clearRect(0, 0, cvM.width, cvM.height);
       const cx = cvM.width / 2, cy = cvM.height / 2 + 4, R = 96;
@@ -411,6 +426,23 @@
       ctxM.beginPath(); ctxM.arc(cx, cy, R, 0, Math.PI * 2);
       ctxM.fillStyle = "#1e293b"; ctxM.fill();
       ctxM.strokeStyle = "#64748b"; ctxM.lineWidth = 3; ctxM.stroke();
+
+      // Highlight +/-15 deg active zone in green tint
+      ctxM.beginPath();
+      ctxM.moveTo(cx, cy);
+      ctxM.arc(cx, cy, R - 4, (-90 - 15) * Math.PI / 180, (-90 + 15) * Math.PI / 180);
+      ctxM.closePath();
+      ctxM.fillStyle = "rgba(34, 197, 94, 0.14)";
+      ctxM.fill();
+
+      // Red +/-15 deg limit markers
+      [-15, 15].forEach(deg => {
+        const rad = (deg - 90) * Math.PI / 180;
+        ctxM.beginPath();
+        ctxM.moveTo(cx + Math.cos(rad) * (R - 26), cy + Math.sin(rad) * (R - 26));
+        ctxM.lineTo(cx + Math.cos(rad) * (R + 4),  cy + Math.sin(rad) * (R + 4));
+        ctxM.strokeStyle = "#ef4444"; ctxM.lineWidth = 2.5; ctxM.stroke();
+      });
 
       // Tick marks every 15 deg
       for (let d = 0; d < 360; d += 15) {
@@ -429,7 +461,7 @@
       const endRad = startRad + state.motorAngle * Math.PI / 180;
       ctxM.beginPath();
       ctxM.arc(cx, cy, R - 22, startRad, endRad, state.motorAngle < 0);
-      ctxM.strokeStyle = "rgba(34, 197, 94, 0.7)";
+      ctxM.strokeStyle = atLimit ? "rgba(245, 158, 11, 0.85)" : "rgba(34, 197, 94, 0.8)";
       ctxM.lineWidth = 8;
       ctxM.stroke();
 
@@ -439,18 +471,20 @@
       ctxM.rotate(state.motorAngle * Math.PI / 180);
       ctxM.beginPath();
       ctxM.moveTo(0, 14); ctxM.lineTo(0, -(R - 18));
-      ctxM.strokeStyle = "#22c55e"; ctxM.lineWidth = 4; ctxM.lineCap = "round"; ctxM.stroke();
+      ctxM.strokeStyle = atLimit ? "#f59e0b" : "#22c55e"; ctxM.lineWidth = 4; ctxM.lineCap = "round"; ctxM.stroke();
       ctxM.beginPath(); ctxM.arc(0, -(R - 18), 5, 0, Math.PI * 2);
-      ctxM.fillStyle = "#4ade80"; ctxM.fill();
-      // Center shaft
+      ctxM.fillStyle = atLimit ? "#fbbf24" : "#4ade80"; ctxM.fill();
       ctxM.beginPath(); ctxM.arc(0, 0, 16, 0, Math.PI * 2);
       ctxM.fillStyle = "#cbd5e1"; ctxM.fill();
-      ctxM.fillStyle = "#334155"; ctxM.fillRect(-10, -16, 20, 6); // D-flat
+      ctxM.fillStyle = "#334155"; ctxM.fillRect(-10, -16, 20, 6);
       ctxM.restore();
 
-      // Cardinal angle labels
       ctxM.fillStyle = "#94a3b8"; ctxM.font = "12px Consolas, monospace"; ctxM.textAlign = "center";
       ctxM.fillText("0°", cx, cy - R - 8);
+      ctxM.fillStyle = "#ef4444";
+      ctxM.fillText("-15°", cx - 42, cy - R - 2);
+      ctxM.fillText("+15°", cx + 42, cy - R - 2);
+      ctxM.fillStyle = "#94a3b8";
       ctxM.fillText("+90°", cx + R + 22, cy + 4);
       ctxM.fillText("-90°", cx - R - 22, cy + 4);
     }

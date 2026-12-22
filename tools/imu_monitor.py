@@ -70,6 +70,7 @@ DATA_RE = re.compile(
     r"Roll:\s*([-\d.]+)\s+Pitch:\s*([-\d.]+)\s+Yaw:\s*([-\d.]+)\s*\|\s*"
     r"Acc\(g\):\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\|\s*"
     r"Gyr:\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)"
+    r"(?:\s*\|\s*Step:\s*([-\d]+)/([-\d]+))?"
 )
 
 
@@ -170,7 +171,10 @@ class SerialHub:
             return
         m = DATA_RE.search(line)
         if m:
-            vals = [float(x) for x in m.groups()]
+            g = m.groups()
+            vals = [float(x) for x in g[:9]]
+            step_cur = int(g[9]) if g[9] is not None else None
+            step_tgt = int(g[10]) if g[10] is not None else None
             self._broadcast({
                 "type": "imu",
                 "roll": vals[0],
@@ -182,6 +186,8 @@ class SerialHub:
                 "gx": vals[6],
                 "gy": vals[7],
                 "gz": vals[8],
+                "step_cur": step_cur,
+                "step_tgt": step_tgt,
                 "ts": time.time(),
             })
         else:

@@ -3,6 +3,7 @@
 #include "bsp_usart1.h"
 #include "bsp_spi1.h"
 #include "bsp_tmc2209.h"
+#include "bsp_flash.h"
 #include "bmi270_driver.h"
 #include <stdio.h>
 #include <math.h>
@@ -11,7 +12,7 @@
 #define MOTOR_FULL_STEPS  400.0f   /* 36HM1503A4: 0.9 deg/step = 400 full steps/rev */
 #define ANGLE_DEADBAND    0.35f    /* deg: ignore tiny stationary jitter */
 #define ANGLE_LIMIT_DEG   15.0f    /* +/-15 deg limit: hold at +/-15 deg if exceeded */
-#define DEFAULT_RATIO     1.0f     /* 1:1 follow (board +/-15 deg -> motor +/-15 deg) */
+#define DEFAULT_RATIO     1.0f     /* 1:1 follow: board +/-15 deg -> motor +/-15 deg */
 
 typedef enum {
     AXIS_ROLL  = 0,
@@ -19,24 +20,29 @@ typedef enum {
     AXIS_YAW   = 2
 } ctrl_axis_t;
 
-static float       s_gx_bias  = 0.0f;
-static float       s_gy_bias  = 0.0f;
-static float       s_gz_bias  = 0.0f;
+static float       s_gx_bias    = 0.0f;
+static float       s_gy_bias    = 0.0f;
+static float       s_gz_bias    = 0.0f;
 
-static float       s_roll     = 0.0f;
-static float       s_pitch    = 0.0f;
-static float       s_yaw      = 0.0f;
-static float       s_zero_ref = 0.0f;
+static float       s_roll       = 0.0f; /* raw fused attitude */
+static float       s_pitch      = 0.0f;
+static float       s_yaw        = 0.0f;
 
-static ctrl_axis_t s_axis     = AXIS_ROLL;
-static float       s_ratio    = DEFAULT_RATIO; /* 1:1 follow, press 'i' to invert */
+static float       s_zero_roll  = 0.0f; /* calibrated 0-deg reference */
+static float       s_zero_pitch = 0.0f;
+
+static ctrl_axis_t s_axis       = AXIS_ROLL;
+static float       s_ratio      = DEFAULT_RATIO;
 static float       s_last_cmd_deg = 0.0f;
-static uint8_t     s_spread   = 0U;
+static uint8_t     s_spread     = 0U;
 
-static float get_active_angle(void)
+static float get_rel_roll(void)  { return s_roll  - s_zero_roll;  }
+static float get_rel_pitch(void) { return s_pitch - s_zero_pitch; }
+
+static float get_active_rel_angle(void)
 {
-    if (s_axis == AXIS_ROLL)  return s_roll;
-    if (s_axis == AXIS_PITCH) return s_pitch;
+    if (s_axis == AXIS_ROLL)  return get_rel_roll();
+    if (s_axis == AXIS_PITCH) return get_rel_pitch();
     return s_yaw;
 }
 
@@ -47,70 +53,117 @@ static const char *get_axis_name(void)
     return "Yaw";
 }
 
-static void calibrate_gyro_bias(void)
+/* Sample 100 frames (0.5s) while stationary to accurately find gyro bias & 0-deg angle */
+static void calibrate_stationary_zero(uint8_t save_to_flash)
 {
     int i;
-    float sum_x = 0.0f, sum_y = 0.0f, sum_z = 0.0f;
+    float sum_gx = 0.0f, sum_gy = 0.0f, sum_gz = 0.0f;
+    float sum_ax = 0.0f, sum_ay = 0.0f, sum_az = 0.0f;
+    float ax, ay, az;
     bmi270_scaled_t s;
 
     printf("[CAL] Keep board still for 0.5s...\n");
     for (i = 0; i < 100; i++) {
         bmi270_read_scaled(&s, 0.0f, 0.0f, 0.0f);
-        sum_x += s.gx_dps;
-        sum_y += s.gy_dps;
-        sum_z += s.gz_dps;
+        sum_gx += s.gx_dps;
+        sum_gy += s.gy_dps;
+        sum_gz += s.gz_dps;
+        sum_ax += s.ax_g;
+        sum_ay += s.ay_g;
+        sum_az += s.az_g;
         delay_ms(5U);
     }
-    s_gx_bias = sum_x / 100.0f;
-    s_gy_bias = sum_y / 100.0f;
-    s_gz_bias = sum_z / 100.0f;
 
-    bmi270_read_scaled(&s, s_gx_bias, s_gy_bias, s_gz_bias);
-    s_roll  = atan2f(s.ay_g, s.az_g) * RAD_TO_DEG;
-    s_pitch = atan2f(-s.ax_g, sqrtf(s.ay_g * s.ay_g + s.az_g * s.az_g)) * RAD_TO_DEG;
-    s_yaw   = 0.0f;
-    s_zero_ref = get_active_angle();
+    s_gx_bias = sum_gx / 100.0f;
+    s_gy_bias = sum_gy / 100.0f;
+    s_gz_bias = sum_gz / 100.0f;
+
+    ax = sum_ax / 100.0f;
+    ay = sum_ay / 100.0f;
+    az = sum_az / 100.0f;
+
+    s_roll       = atan2f(ay, az) * RAD_TO_DEG;
+    s_pitch      = atan2f(-ax, sqrtf(ay * ay + az * az)) * RAD_TO_DEG;
+    s_yaw        = 0.0f;
+    s_zero_roll  = s_roll;
+    s_zero_pitch = s_pitch;
     s_last_cmd_deg = 0.0f;
     tmc2209_set_current_step(0);
 
-    printf("[CAL] Done! Gyro bias: X=%.2f Y=%.2f Z=%.2f | Zero=%s(%.2f)\n",
-           s_gx_bias, s_gy_bias, s_gz_bias, get_axis_name(), s_zero_ref);
+    if (save_to_flash) {
+        app_cal_t cal;
+        cal.zero_roll   = s_zero_roll;
+        cal.zero_pitch  = s_zero_pitch;
+        cal.gx_bias     = s_gx_bias;
+        cal.gy_bias     = s_gy_bias;
+        cal.gz_bias     = s_gz_bias;
+        cal.ratio       = s_ratio;
+        cal.axis        = (uint8_t)s_axis;
+        cal.reserved[0] = 0U;
+        cal.reserved[1] = 0U;
+        cal.reserved[2] = 0U;
+
+        if (bsp_flash_save_cal(&cal) == 0) {
+            printf("[CAL] Saved 0-deg to Flash! ZeroRoll=%.2f ZeroPitch=%.2f Bias=(%.2f,%.2f,%.2f)\n",
+                   s_zero_roll, s_zero_pitch, s_gx_bias, s_gy_bias, s_gz_bias);
+        } else {
+            printf("[CAL] WARN: Flash save failed, applied in RAM only.\n");
+        }
+    } else {
+        printf("[CAL] Zeroed in RAM! ZeroRoll=%.2f ZeroPitch=%.2f Bias=(%.2f,%.2f,%.2f)\n",
+               s_zero_roll, s_zero_pitch, s_gx_bias, s_gy_bias, s_gz_bias);
+    }
+}
+
+static void save_settings_to_flash(void)
+{
+    app_cal_t cal;
+    cal.zero_roll   = s_zero_roll;
+    cal.zero_pitch  = s_zero_pitch;
+    cal.gx_bias     = s_gx_bias;
+    cal.gy_bias     = s_gy_bias;
+    cal.gz_bias     = s_gz_bias;
+    cal.ratio       = s_ratio;
+    cal.axis        = (uint8_t)s_axis;
+    cal.reserved[0] = 0U;
+    cal.reserved[1] = 0U;
+    cal.reserved[2] = 0U;
+    if (bsp_flash_save_cal(&cal) == 0) {
+        printf("[CFG] Settings saved to Flash (Axis=%s Ratio=%.1f)\n", get_axis_name(), s_ratio);
+    }
 }
 
 static void run_step_test(void)
 {
     float steps_per_deg = (MOTOR_FULL_STEPS * (float)tmc2209_get_microsteps()) / 360.0f;
-    int32_t q_turn = (int32_t)(90.0f * steps_per_deg);
+    int32_t lim = (int32_t)(ANGLE_LIMIT_DEG * steps_per_deg);
     int i;
 
-    printf("[TEST] STEP-pin spin: +90 -> -90 -> 0 deg...\n");
+    printf("[TEST] STEP-pin spin: +15 -> -15 -> 0 deg...\n");
     tmc2209_enable(1U);
     tmc2209_set_current_step(0);
 
-    tmc2209_set_target_step(q_turn);
-    for (i = 0; i < 300; i++) { tmc2209_update_200hz(); delay_ms(5U); }
+    tmc2209_set_target_step(lim);
+    for (i = 0; i < 140; i++) { tmc2209_update_200hz(); delay_ms(5U); }
 
-    tmc2209_set_target_step(-q_turn);
-    for (i = 0; i < 450; i++) { tmc2209_update_200hz(); delay_ms(5U); }
+    tmc2209_set_target_step(-lim);
+    for (i = 0; i < 200; i++) { tmc2209_update_200hz(); delay_ms(5U); }
 
     tmc2209_set_target_step(0);
-    for (i = 0; i < 300; i++) { tmc2209_update_200hz(); delay_ms(5U); }
+    for (i = 0; i < 140; i++) { tmc2209_update_200hz(); delay_ms(5U); }
 
-    tmc2209_print_diag();
-    s_zero_ref = get_active_angle();
     s_last_cmd_deg = 0.0f;
     printf("[TEST] Done!\n");
 }
 
-/* Uses TMC2209 internal VACTUAL generator (independent of PA0 STEP pin!) */
 static void run_vactual_test(void)
 {
     printf("[VACTUAL] Internal TMC2209 slow spin: CW 1.5s -> CCW 1.5s...\n");
     tmc2209_enable(1U);
-    tmc2209_set_vactual(15000);   /* gentle CW spin */
+    tmc2209_set_vactual(15000);
     delay_ms(1500U);
     tmc2209_print_diag();
-    tmc2209_set_vactual(-15000);  /* gentle CCW spin */
+    tmc2209_set_vactual(-15000);
     delay_ms(1500U);
     tmc2209_set_vactual(0);
     printf("[VACTUAL] Done!\n");
@@ -121,6 +174,8 @@ int main(void)
     uint8_t chip_id = 0U;
     uint8_t init_st = 0U;
     tmc2209_info_t tmc_info;
+    app_cal_t cal;
+    bmi270_scaled_t s0;
     int ret = 0;
     uint32_t last_sample_ms = 0U;
     uint32_t last_print_ms  = 0U;
@@ -132,7 +187,7 @@ int main(void)
 
     delay_ms(100U);
     printf("\n==============================================\n");
-    printf(" STM32F103 + BMI270 + TMC2209 (v2 Diag+Smooth)\n");
+    printf(" STM32F103 + BMI270 + TMC2209 (+/-15deg+Flash)\n");
     printf("==============================================\n");
     printf("[CLK] %s: SYSCLK = %lu Hz\n", g_hse_ok ? "OK (HSE 8MHz)" : "WARN (HSI)",
            (unsigned long)g_sysclk_hz);
@@ -147,8 +202,32 @@ int main(void)
     }
     printf("[IMU] OK! CHIP_ID=0x%02X, STATUS=0x%02X\n", chip_id, init_st);
 
-    calibrate_gyro_bias();
-    printf("[TIP] d=Diag  v=VACTUAL_Spin  t=STEP_Spin  m=Stealth/Spread  1/2/3=Roll/Pitch/Yaw  i=Inv  e=En  z=Zero  c=Cal\n\n");
+    /* Load saved 0-deg calibration from Flash if present */
+    if (bsp_flash_load_cal(&cal) == 0) {
+        s_zero_roll  = cal.zero_roll;
+        s_zero_pitch = cal.zero_pitch;
+        s_gx_bias    = cal.gx_bias;
+        s_gy_bias    = cal.gy_bias;
+        s_gz_bias    = cal.gz_bias;
+        s_ratio      = (cal.ratio == 0.0f) ? DEFAULT_RATIO : cal.ratio;
+        s_axis       = (cal.axis <= 2U) ? (ctrl_axis_t)cal.axis : AXIS_ROLL;
+
+        /* Initialize current attitude immediately from gravity */
+        bmi270_read_scaled(&s0, s_gx_bias, s_gy_bias, s_gz_bias);
+        s_roll  = atan2f(s0.ay_g, s0.az_g) * RAD_TO_DEG;
+        s_pitch = atan2f(-s0.ax_g, sqrtf(s0.ay_g * s0.ay_g + s0.az_g * s0.az_g)) * RAD_TO_DEG;
+        s_yaw   = 0.0f;
+        s_last_cmd_deg = 0.0f;
+        tmc2209_set_current_step(0);
+
+        printf("[CAL] Loaded Flash 0-deg! ZeroRoll=%.2f ZeroPitch=%.2f Axis=%s Ratio=%.1f\n",
+               s_zero_roll, s_zero_pitch, get_axis_name(), s_ratio);
+    } else {
+        printf("[CAL] No Flash calibration yet -> auto zeroing...\n");
+        calibrate_stationary_zero(0U);
+    }
+
+    printf("[TIP] s=SaveZero(Flash)  z=QuickZero  c=CalRAM  1/2/3=Roll/Pitch/Yaw  i=Inv  e=En  t=Test  d=Diag\n\n");
 
     last_sample_ms = millis();
     last_print_ms  = millis();
@@ -157,7 +236,20 @@ int main(void)
         uint32_t now = millis();
         int ch = bsp_usart1_getc_nonblock();
 
-        if (ch == 'd' || ch == 'D') {
+        if (ch == 's' || ch == 'S') {
+            printf("\n");
+            calibrate_stationary_zero(1U);
+        } else if (ch == 'c' || ch == 'C') {
+            printf("\n");
+            calibrate_stationary_zero(0U);
+        } else if (ch == 'z' || ch == 'Z') {
+            s_zero_roll  = s_roll;
+            s_zero_pitch = s_pitch;
+            s_yaw        = 0.0f;
+            s_last_cmd_deg = 0.0f;
+            tmc2209_set_current_step(0);
+            printf("\n[CMD] Quick zeroed! Roll=0 Pitch=0 Yaw=0 Step=0\n");
+        } else if (ch == 'd' || ch == 'D') {
             printf("\n");
             tmc2209_print_diag();
         } else if (ch == 'v' || ch == 'V') {
@@ -169,26 +261,18 @@ int main(void)
         } else if (ch == 'm' || ch == 'M') {
             s_spread = s_spread ? 0U : 1U;
             tmc2209_set_spreadcycle(s_spread);
-            printf("\n[CMD] Mode -> %s\n", s_spread ? "SpreadCycle (High Torque)" : "StealthChop2 (Silent)");
-        } else if (ch == 'z' || ch == 'Z') {
-            s_yaw = 0.0f;
-            s_zero_ref = get_active_angle();
-            s_last_cmd_deg = 0.0f;
-            tmc2209_set_current_step(0);
-            printf("\n[CMD] Zeroed! Axis=%s, step=0\n", get_axis_name());
-        } else if (ch == 'c' || ch == 'C') {
-            printf("\n");
-            calibrate_gyro_bias();
+            printf("\n[CMD] Mode -> %s\n", s_spread ? "SpreadCycle" : "StealthChop2");
         } else if (ch == '1' || ch == '2' || ch == '3') {
             s_axis = (ch == '1') ? AXIS_ROLL : ((ch == '2') ? AXIS_PITCH : AXIS_YAW);
             if (s_axis == AXIS_YAW) s_yaw = 0.0f;
-            s_zero_ref = get_active_angle();
             s_last_cmd_deg = 0.0f;
             tmc2209_set_current_step(0);
             printf("\n[CMD] Axis -> %s\n", get_axis_name());
+            save_settings_to_flash();
         } else if (ch == 'i' || ch == 'I') {
             s_ratio = -s_ratio;
-            printf("\n[CMD] Ratio -> %.1f\n", s_ratio);
+            printf("\n[CMD] Direction inverted -> ratio=%.1f\n", s_ratio);
+            save_settings_to_flash();
         } else if (ch == 'e' || ch == 'E') {
             tmc2209_enable(tmc2209_is_enabled() ? 0U : 1U);
             printf("\n[CMD] Motor %s\n", tmc2209_is_enabled() ? "ENABLED" : "DISABLED");
@@ -212,8 +296,8 @@ int main(void)
                 s_yaw += s.gz_dps * dt;
             }
 
-            /* Clamp input angle to [-15, +15] deg; hold at +/-15 deg when exceeded */
-            rel_deg = get_active_angle() - s_zero_ref;
+            /* Clamp relative angle to [-15, +15] deg; hold at +/-15 deg if exceeded */
+            rel_deg = get_active_rel_angle();
             at_limit = 0U;
             if (rel_deg > ANGLE_LIMIT_DEG) {
                 rel_deg  = ANGLE_LIMIT_DEG;
@@ -233,10 +317,11 @@ int main(void)
 
             tmc2209_update_200hz();
 
+            /* Print ZERO-CALIBRATED Roll/Pitch/Yaw + actual motor Step */
             if ((uint32_t)(now - last_print_ms) >= 50U) {
                 last_print_ms = now;
                 printf("Roll:%7.2f  Pitch:%7.2f  Yaw:%7.2f | Acc(g):%5.2f,%5.2f,%5.2f | Gyr:%6.1f,%6.1f,%6.1f | Step:%ld/%ld\n",
-                       s_roll, s_pitch, s_yaw,
+                       get_rel_roll(), get_rel_pitch(), s_yaw,
                        s.ax_g, s.ay_g, s.az_g,
                        s.gx_dps, s.gy_dps, s.gz_dps,
                        (long)tmc2209_get_current_step(),
