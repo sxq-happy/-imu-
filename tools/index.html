@@ -148,11 +148,21 @@
     <div class="grid-top">
       <div class="card">
         <div class="card-hd">
-          <span>3D 驱动板实时姿态（拿起板子左右倾斜 / 旋转试试）</span>
-          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;">
-            <input id="lock-yaw" type="checkbox" checked style="accent-color:#38bdf8;" />
-            🔒 锁定偏航视角（防 3D 旋转）
-          </label>
+          <span>3D 驱动板实时姿态</span>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);">
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input id="swap-xy" type="checkbox" checked style="accent-color:#38bdf8;" />交换X/Y
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input id="inv-x" type="checkbox" style="accent-color:#38bdf8;" />反向X
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input id="inv-y" type="checkbox" style="accent-color:#38bdf8;" />反向Y
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input id="lock-yaw" type="checkbox" checked style="accent-color:#38bdf8;" />🔒 锁定偏航
+            </label>
+          </div>
         </div>
         <div class="card-bd">
           <canvas id="cv3d" width="680" height="310"></canvas>
@@ -360,23 +370,22 @@
     const cv3d = document.getElementById("cv3d");
     const ctx3 = cv3d.getContext("2d");
 
-    function rot3D(pt, rollDeg, pitchDeg, yawDeg) {
-      const r = rollDeg * Math.PI / 180;
-      const p = pitchDeg * Math.PI / 180;
-      const y = yawDeg * Math.PI / 180;
+    function rot3D(pt, rotXDeg, rotYDeg, yawDeg) {
+      const rx = rotXDeg * Math.PI / 180;
+      const ry = rotYDeg * Math.PI / 180;
+      const rz = yawDeg  * Math.PI / 180;
       let [x, yy, z] = pt;
-      // PCB frame (+X right, +Y forward toward green terminal, +Z up):
-      // 1. Roll (left/right tilt) rotates around +Y axis
-      let x1 = x * Math.cos(r) + z * Math.sin(r);
-      let z1 = -x * Math.sin(r) + z * Math.cos(r);
-      let y1 = yy;
-      // 2. Pitch (front/back tilt) rotates around +X axis
-      let y2 = y1 * Math.cos(p) - z1 * Math.sin(p);
-      let z2 = y1 * Math.sin(p) + z1 * Math.cos(p);
-      let x2 = x1;
-      // 3. Yaw rotates around +Z axis
-      let x3 = x2 * Math.cos(y) - y2 * Math.sin(y);
-      let y3 = x2 * Math.sin(y) + y2 * Math.cos(y);
+      // 1. Rotate around +X axis
+      let y1 = yy * Math.cos(rx) - z * Math.sin(rx);
+      let z1 = yy * Math.sin(rx) + z * Math.cos(rx);
+      let x1 = x;
+      // 2. Rotate around +Y axis
+      let x2 = x1 * Math.cos(ry) + z1 * Math.sin(ry);
+      let z2 = -x1 * Math.sin(ry) + z1 * Math.cos(ry);
+      let y2 = y1;
+      // 3. Rotate around +Z axis
+      let x3 = x2 * Math.cos(rz) - y2 * Math.sin(rz);
+      let y3 = x2 * Math.sin(rz) + y2 * Math.cos(rz);
       let z3 = z2;
 
       // Isometric camera: azimuth -18 deg, elevation +28 deg
@@ -405,8 +414,14 @@
     function draw3D() {
       ctx3.clearRect(0, 0, cv3d.width, cv3d.height);
       const lockYaw = document.getElementById("lock-yaw").checked;
-      const r = state.roll, p = state.pitch, y = lockYaw ? 0 : state.yaw;
-      const P = (pt) => rot3D(pt, r, p, y);
+      const swapXY  = document.getElementById("swap-xy").checked;
+      const sX      = document.getElementById("inv-x").checked ? -1 : 1;
+      const sY      = document.getElementById("inv-y").checked ? -1 : 1;
+      // swapXY ON: roll drives X rotation, pitch drives Y rotation; OFF: pitch->X, roll->Y
+      const rotX = (swapXY ? state.roll  : state.pitch) * sX;
+      const rotY = (swapXY ? state.pitch : state.roll)  * sY;
+      const rotZ = lockYaw ? 0 : state.yaw;
+      const P = (pt) => rot3D(pt, rotX, rotY, rotZ);
 
       // Subtle reference ring
       ctx3.strokeStyle = "rgba(148,163,184,0.12)";
