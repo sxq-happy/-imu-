@@ -17,6 +17,27 @@ HTTP_HOST = "127.0.0.1"
 HTTP_PORT = 8765
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+
+k32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+    ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE
+]
+k32.CreateFileW.restype = wintypes.HANDLE
+k32.CloseHandle.argtypes = [wintypes.HANDLE]
+k32.CloseHandle.restype = wintypes.BOOL
+k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+k32.ReadFile.restype = wintypes.BOOL
+k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+k32.WriteFile.restype = wintypes.BOOL
+k32.PurgeComm.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+k32.PurgeComm.restype = wintypes.BOOL
+k32.GetCommState.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+k32.GetCommState.restype = wintypes.BOOL
+k32.SetCommState.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+k32.SetCommState.restype = wintypes.BOOL
+k32.SetCommTimeouts.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+k32.SetCommTimeouts.restype = wintypes.BOOL
 
 
 class DCB(ctypes.Structure):
@@ -125,7 +146,7 @@ class SerialHub:
             0,
             None,
         )
-        if h == wintypes.HANDLE(-1).value:
+        if h == INVALID_HANDLE_VALUE:
             err = ctypes.get_last_error()
             if err == 5:
                 self.last_error = f"{self.com_port} 被其他串口助手占用，请先关闭其他串口软件"
