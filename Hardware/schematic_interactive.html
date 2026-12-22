@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>36HM1503A4 步进驱动 + BMI270 陀螺仪完整原理图设计</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .sch-grid {
+      background-image:
+        linear-gradient(to right, color-mix(in srgb, var(--border) 38%, transparent) 1px, transparent 1px),
+        linear-gradient(to bottom, color-mix(in srgb, var(--border) 38%, transparent) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    svg text {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", "Microsoft YaHei", sans-serif;
+      user-select: none;
+    }
+    .ic-body { fill: color-mix(in srgb, var(--card) 92%, #fef3c7); stroke: #b91c1c; stroke-width: 2; }
+    .hdr-body { fill: color-mix(in srgb, var(--card) 92%, #dbeafe); stroke: #1d4ed8; stroke-width: 1.8; }
+    .wire { fill: none; stroke: #15803d; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.15s, stroke 0.15s, stroke-width 0.15s; }
+    .wire-pwr { fill: none; stroke: #dc2626; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.15s, stroke 0.15s, stroke-width 0.15s; }
+    .wire-gnd { fill: none; stroke: #64748b; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.15s; }
+    .wire-motor { fill: none; stroke: #2563eb; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.15s, stroke 0.15s, stroke-width 0.15s; }
+    .comp-stroke { fill: none; stroke: #991b1b; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .comp-fill { fill: color-mix(in srgb, var(--card) 95%, #fff); stroke: #991b1b; stroke-width: 1.7; }
+    .pin-num { fill: var(--muted-foreground); font-size: 11px; }
+    .pin-name { fill: var(--foreground); font-size: 11.5px; font-weight: 600; }
+    .ref-lbl { fill: #2563eb; font-size: 12px; font-weight: 700; }
+    .val-lbl { fill: var(--foreground); font-size: 11.5px; }
+    .note-lbl { fill: var(--muted-foreground); font-size: 11.5px; }
+    .warn-lbl { fill: #dc2626; font-size: 11.5px; font-weight: 700; }
+    .net-tag { cursor: pointer; transition: opacity 0.15s; }
+    .net-tag:hover { opacity: 0.82; }
+    body.net-hl-on svg .wire,
+    body.net-hl-on svg .wire-pwr,
+    body.net-hl-on svg .wire-gnd,
+    body.net-hl-on svg .wire-motor,
+    body.net-hl-on svg .net-tag {
+      opacity: 0.2;
+    }
+    body.net-hl-on svg [data-net].is-active {
+      opacity: 1 !important;
+    }
+    body.net-hl-on svg line[data-net].is-active,
+    body.net-hl-on svg polyline[data-net].is-active,
+    body.net-hl-on svg path[data-net].is-active {
+      stroke: #f59e0b !important;
+      stroke-width: 3.4 !important;
+    }
+    body.net-hl-on svg g[data-net].is-active rect {
+      stroke: #f59e0b !important;
+      stroke-width: 2.4 !important;
+    }
+    .warn-box { fill: color-mix(in srgb, #ef4444 10%, var(--card)); stroke: #ef4444; stroke-width: 1.3; stroke-dasharray: 5 3; }
+    .info-box { fill: color-mix(in srgb, #3b82f6 9%, var(--card)); stroke: #3b82f6; stroke-width: 1.3; stroke-dasharray: 5 3; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-[1440px] mx-auto px-4 py-4 space-y-4">
+    <!-- Header -->
+    <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight flex flex-wrap items-center gap-2">
+          <span>36HM1503A4 步进驱动 + BMI270 陀螺仪完整原理图</span>
+          <span class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">100% 匹配你的立创EDA封装引脚</span>
+        </h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          主器件：J1 Type-C 16P · U8 CH340N (USB转串口) · U5 MT3608 (5V→12V升压) · U3 ME6211C33M5G (5V→3.3V) · U1 TMC2209-LA-T · U2 BMI270 · U4 STM32F103C8T6
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+        <span class="px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">Type-C: 供电+串口一线通</span>
+        <span class="px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">升压: +12.36V 供电机</span>
+        <span class="px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">默认限流: 0.39A</span>
+        <span class="px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">IMU: 4线 SPI1</span>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap gap-1.5" id="tabs">
+        <button data-tab="all" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--primary)] text-[var(--primary-foreground)]">总览（全部 5 张图）</button>
+        <button data-tab="power" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">1. 电源（Type-C 16P→12V/3.3V）</button>
+        <button data-tab="usb" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">2. 串口调试（CH340N）</button>
+        <button data-tab="driver" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">3. 驱动（U1+电机）</button>
+        <button data-tab="imu" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">4. 陀螺仪（U2）</button>
+        <button data-tab="mcu" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">5. 主控（U4）</button>
+        <button data-tab="bom" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">连线勾选清单 &amp; BOM</button>
+      </div>
+    </div>
+
+    <!-- Net Highlight Bar -->
+    <div id="netbar" class="flex flex-wrap items-center gap-1.5 p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs">
+      <span class="text-[var(--muted-foreground)] font-medium mr-1">点击高亮同名网络：</span>
+      <button data-hl="clear" class="hl-btn px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]">重置</button>
+      <button data-hl="+12V_VM" class="hl-btn px-2 py-0.5 rounded border border-red-500/40 text-red-500 font-mono">+12V_VM</button>
+      <button data-hl="+5V" class="hl-btn px-2 py-0.5 rounded border border-orange-500/40 text-orange-500 font-mono">+5V</button>
+      <button data-hl="+3.3V" class="hl-btn px-2 py-0.5 rounded border border-amber-500/40 text-amber-600 font-mono">+3.3V</button>
+      <button data-hl="TMC_STEP" class="hl-btn px-2 py-0.5 rounded border border-emerald-500/40 text-emerald-600 font-mono">TMC_STEP</button>
+      <button data-hl="TMC_DIR" class="hl-btn px-2 py-0.5 rounded border border-emerald-500/40 text-emerald-600 font-mono">TMC_DIR</button>
+      <button data-hl="TMC_ENN" class="hl-btn px-2 py-0.5 rounded border border-emerald-500/40 text-emerald-600 font-mono">TMC_ENN</button>
+      <button data-hl="TMC_DIAG" class="hl-btn px-2 py-0.5 rounded border border-emerald-500/40 text-emerald-600 font-mono">TMC_DIAG</button>
+      <button data-hl="TMC_UART" class="hl-btn px-2 py-0.5 rounded border border-teal-500/40 text-teal-600 font-mono">TMC_UART</button>
+      <button data-hl="IMU_SPI" class="hl-btn px-2 py-0.5 rounded border border-blue-500/40 text-blue-600 font-mono">IMU_SPI (4线)</button>
+      <button data-hl="IMU_INT1" class="hl-btn px-2 py-0.5 rounded border border-blue-500/40 text-blue-600 font-mono">IMU_INT1</button>
+      <button data-hl="USB_UART" class="hl-btn px-2 py-0.5 rounded border border-purple-500/40 text-purple-600 font-mono">CH340N串口/USB</button>
+      <button data-hl="MOTOR" class="hl-btn px-2 py-0.5 rounded border border-indigo-500/40 text-indigo-600 font-mono">电机4线</button>
+    </div>
+
+    <!-- Top Critical Pitfall Alerts -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+      <div class="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30">
+        <div class="font-bold text-red-500 mb-0.5">⚠️ 避坑 1：Type-C 的 CC1/CC2 必须各自接 5.1kΩ 到地！</div>
+        <div class="text-[var(--muted-foreground)]">不能省、也不能两脚并在一起共用一颗电阻，否则插<strong class="text-[var(--foreground)]">双头 Type-C (C-to-C) 线</strong>时充电头不会输出 5V。</div>
+      </div>
+      <div class="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30">
+        <div class="font-bold text-red-500 mb-0.5">⚠️ 避坑 2：MT3608 升压电容耐压 &amp; TMC2209 易错脚</div>
+        <div class="text-[var(--muted-foreground)]">MT3608 输出电容 <code class="font-mono text-[var(--foreground)]">C3/C4</code> 耐压必选 <strong class="text-[var(--foreground)]">≥25V</strong>；TMC2209 <code class="font-mono text-[var(--foreground)]">VCP(Pin6)</code> 电容接 <strong class="text-[var(--foreground)]">+12V_VM</strong>，<code class="font-mono text-[var(--foreground)]">CLK(Pin13)</code> 必接地，<code class="font-mono text-[var(--foreground)]">5VOUT(Pin8)</code> 勿接外部 5V。</div>
+      </div>
+      <div class="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
+        <div class="font-bold text-amber-600 mb-0.5">✅ 亮点：USB 5V 即可满血推电机（整机 &lt; 0.9A）</div>
+        <div class="text-[var(--muted-foreground)]">MT3608 升出 <strong class="text-[var(--foreground)]">12.36V</strong> 专供电机，TMC2209 硬件锁死 <strong class="text-[var(--foreground)]">0.39A</strong>；5V 另一路经 ME6211 降 3.3V 供单片机与陀螺仪，供电干净互不干扰。</div>
+      </div>
+    </div>
+
+    <!-- Schematic Sheets -->
+    <div id="sheets-container" class="space-y-4">
+      <section data-sheet="power" class="sheet-card rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-3.5 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--secondary)]/40">
+          <span class="text-xs font-bold">图 1：电源系统（J1 Type-C 16P 输入 → U5 MT3608 升 12.36V 供电机 + U3 ME6211 降 3.3V 供主控）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">VOUT = 0.6 × (1 + 100k / 5.1k) = 12.36V</span>
+        </div>
+        <div class="p-2 overflow-x-auto sch-grid">
+          <svg id="svg-power" viewBox="0 0 1100 445" class="w-full min-w-[860px] h-auto"></svg>
+        </div>
+      </section>
+
+      <section data-sheet="usb" class="sheet-card rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-3.5 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--secondary)]/40">
+          <span class="text-xs font-bold">图 2：USB 转串口调试电路（TYPE-C 16P 数据引脚 → U8 CH340N SOP-8 免晶振 → STM32 PA9/PA10）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">3.3V 同电平供电 · TXD↔RX1 / RXD↔TX1 交叉相连</span>
+        </div>
+        <div class="p-2 overflow-x-auto sch-grid">
+          <svg id="svg-usb" viewBox="0 0 980 355" class="w-full min-w-[780px] h-auto"></svg>
+        </div>
+      </section>
+
+      <section data-sheet="driver" class="sheet-card rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-3.5 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--secondary)]/40">
+          <span class="text-xs font-bold">图 2：步进电机驱动电路（U1 TMC2209-LA-T + J2 电机 4P 直插端子）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">适配 36HM1503A4 (0.4A / 0.9° / 黑A+ 绿A- 红B+ 蓝B-)</span>
+        </div>
+        <div class="p-2 overflow-x-auto sch-grid">
+          <svg id="svg-driver" viewBox="0 0 1060 620" class="w-full min-w-[840px] h-auto"></svg>
+        </div>
+      </section>
+
+      <section data-sheet="imu" class="sheet-card rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-3.5 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--secondary)]/40">
+          <span class="text-xs font-bold">图 3：陀螺仪传感器电路（U2 BMI270 · 4 线高速 SPI 模式）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">上电由 STM32 经 SPI1 自动加载 8KB 官方配置</span>
+        </div>
+        <div class="p-2 overflow-x-auto sch-grid">
+          <svg id="svg-imu" viewBox="0 0 980 410" class="w-full min-w-[780px] h-auto"></svg>
+        </div>
+      </section>
+
+      <section data-sheet="mcu" class="sheet-card rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-3.5 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--secondary)]/40">
+          <span class="text-xs font-bold">图 4：主控最小系统与接口分配（U4 STM32F103C8T6 + 8MHz 晶振 + SWD 烧录口 + 调试串口 + 按键）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">BOOT0 / PB2 均下拉 10kΩ 到 GND</span>
+        </div>
+        <div class="p-2 overflow-x-auto sch-grid">
+          <svg id="svg-mcu" viewBox="0 0 1100 780" class="w-full min-w-[860px] h-auto"></svg>
+        </div>
+      </section>
+    </div>
+
+    <!-- Checklist & BOM View -->
+    <section id="bom-section" class="hidden space-y-4">
+      <!-- Interactive Pin-to-Pin Wiring Checklist -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-4 py-2.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--secondary)]/40">
+          <span class="text-sm font-bold">立创EDA 跨芯片连线对照表（画完一根勾选一根）</span>
+          <span id="check-progress" class="text-xs font-mono text-[var(--muted-foreground)]">已完成 0 / 12</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)] bg-[var(--secondary)]/20">
+                <th class="py-2 px-3 w-10">完成</th>
+                <th class="py-2 px-3">网络标签 (Net)</th>
+                <th class="py-2 px-3">起点引脚</th>
+                <th class="py-2 px-3">终点引脚</th>
+                <th class="py-2 px-3">串联 / 上下拉元件 &amp; 说明</th>
+              </tr>
+            </thead>
+            <tbody id="wiring-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Passive BOM Table -->
+      <div class="rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+        <div class="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--secondary)]/40">
+          <span class="text-sm font-bold">完整外围阻容与接插件 BOM 清单（立创商城基础库友好）</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)] bg-[var(--secondary)]/20">
+                <th class="py-2 px-3">位号</th>
+                <th class="py-2 px-3">参数规格</th>
+                <th class="py-2 px-3">推荐封装</th>
+                <th class="py-2 px-3">数量</th>
+                <th class="py-2 px-3">作用与注意事项</th>
+              </tr>
+            </thead>
+            <tbody id="bom-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    function el(tag, attrs = {}, parent = null) {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+      }
+      if (parent) parent.appendChild(node);
+      return node;
+    }
+    function txt(svg, x, y, text, cls = "val-lbl", anchor = "start", extra = {}) {
+      const t = el("text", { x, y, class: cls, "text-anchor": anchor, ...extra }, svg);
+      t.textContent = text;
+      return t;
+    }
+    function wire(svg, pts, cls = "wire", net = null) {
+      const pStr = pts.map(p => p.join(",")).join(" ");
+      return el("polyline", { points: pStr, class: cls, ...(net ? { "data-net": net } : {}) }, svg);
+    }
+    function dot(svg, x, y, color = "#15803d") {
+      return el("circle", { cx: x, cy: y, r: 3.2, fill: color }, svg);
+    }
+    function drawGnd(svg, x, y) {
+      wire(svg, [[x, y], [x, y + 10]], "wire-gnd");
+      wire(svg, [[x - 10, y + 10], [x + 10, y + 10]], "wire-gnd");
+      wire(svg, [[x - 6, y + 14.5], [x + 6, y + 14.5]], "wire-gnd");
+      wire(svg, [[x - 2.5, y + 19], [x + 2.5, y + 19]], "wire-gnd");
+    }
+    function drawVcc(svg, x, y, label, net = null) {
+      const g = el("g", { class: "net-tag", ...(net ? { "data-net": net, onclick: `toggleNet('${net}')` } : {}) }, svg);
+      wire(g, [[x, y], [x, y - 14]], "wire-pwr", net);
+      wire(g, [[x - 8, y - 14], [x + 8, y - 14]], "wire-pwr", net);
+      txt(g, x, y - 19, label, "warn-lbl", "middle");
+    }
+    function drawNC(svg, x, y, dir = 1) {
+      const x2 = x + dir * 14;
+      wire(svg, [[x, y], [x2, y]], "wire-gnd");
+      el("line", { x1: x2 - 4, y1: y - 4, x2: x2 + 4, y2: y + 4, stroke: "#dc2626", "stroke-width": 1.6 }, svg);
+      el("line", { x1: x2 - 4, y1: y + 4, x2: x2 + 4, y2: y - 4, stroke: "#dc2626", "stroke-width": 1.6 }, svg);
+    }
+    function drawNetTag(svg, x, y, label, side = "left", color = "#047857", netGroup = null) {
+      const netKey = netGroup || label;
+      const w = Math.max(66, label.length * 7.6 + 16);
+      const h = 20;
+      const g = el("g", { class: "net-tag", "data-net": netKey, onclick: `toggleNet('${netKey}')` }, svg);
+      const rx = side === "left" ? x - w : x;
+      el("rect", { x: rx, y: y - h / 2, width: w, height: h, rx: 4, fill: color }, g);
+      txt(g, rx + w / 2, y + 4, label, "", "middle", { fill: "#ffffff", "font-size": 11, "font-weight": 700 });
+      return g;
+    }
+    function drawResH(svg, x1, y, x2, ref, val, refY = -12, valY = 20) {
+      const mx = (x1 + x2) / 2;
+      const rw = 36, rh = 12;
+      wire(svg, [[x1, y], [mx - rw / 2, y]], "wire");
+      wire(svg, [[mx + rw / 2, y], [x2, y]], "wire");
+      el("rect", { x: mx - rw / 2, y: y - rh / 2, width: rw, height: rh, rx: 2, class: "comp-fill" }, svg);
+      if (ref) txt(svg, mx, y + refY, ref, "ref-lbl", "middle");
+      if (val) txt(svg, mx, y + valY, val, "val-lbl", "middle");
+    }
+    function drawResV(svg, x, y1, y2, ref, val, labelSide = "right") {
+      const my = (y1 + y2) / 2;
+      const rw = 12, rh = 34;
+      wire(svg, [[x, y1], [x, my - rh / 2]], "wire");
+      wire(svg, [[x, my + rh / 2], [x, y2]], "wire");
+      el("rect", { x: x - rw / 2, y: my - rh / 2, width: rw, height: rh, rx: 2, class: "comp-fill" }, svg);
+      const tx = labelSide === "right" ? x + 12 : x - 12;
+      const anc = labelSide === "right" ? "start" : "end";
+      if (ref) txt(svg, tx, my - 2, ref, "ref-lbl", anc);
+      if (val) txt(svg, tx, my + 12, val, "val-lbl", anc);
+    }
+    function drawCapV(svg, x, y1, y2, ref, val, labelSide = "right", polarized = false) {
+      const my = (y1 + y2) / 2;
+      wire(svg, [[x, y1], [x, my - 4]], "wire");
+      wire(svg, [[x, my + 4], [x, y2]], "wire");
+      el("line", { x1: x - 10, y1: my - 4, x2: x + 10, y2: my - 4, class: "comp-stroke" }, svg);
+      el("line", { x1: x - 10, y1: my + 4, x2: x + 10, y2: my + 4, class: "comp-stroke" }, svg);
+      if (polarized) txt(svg, x - 13, my - 7, "+", "warn-lbl", "middle");
+      const tx = labelSide === "right" ? x + 14 : x - 14;
+      const anc = labelSide === "right" ? "start" : "end";
+      if (ref) txt(svg, tx, my - 2, ref, "ref-lbl", anc);
+      if (val) txt(svg, tx, my + 12, val, "val-lbl", anc);
+    }
+    function drawCapH(svg, x1, y, x2, ref, val, refY = -12, valY = 22) {
+      const mx = (x1 + x2) / 2;
+      wire(svg, [[x1, y], [mx - 4, y]], "wire");
+      wire(svg, [[mx + 4, y], [x2, y]], "wire");
+      el("line", { x1: mx - 4, y1: y - 10, x2: mx - 4, y2: y + 10, class: "comp-stroke" }, svg);
+      el("line", { x1: mx + 4, y1: y - 10, x2: mx + 4, y2: y + 10, class: "comp-stroke" }, svg);
+      if (ref) txt(svg, mx, y + refY, ref, "ref-lbl", "middle");
+      if (val) txt(svg, mx, y + valY, val, "val-lbl", "middle");
+    }
+    function drawIndH(svg, x1, y, x2, ref, val) {
+      const mx = (x1 + x2) / 2;
+      const sx = mx - 24;
+      wire(svg, [[x1, y], [sx, y]], "wire-pwr", "+5V");
+      wire(svg, [[sx + 48, y], [x2, y]], "wire-pwr", "+5V");
+      const d = `M ${sx} ${y} A 6 6 0 0 1 ${sx+12} ${y} A 6 6 0 0 1 ${sx+24} ${y} A 6 6 0 0 1 ${sx+36} ${y} A 6 6 0 0 1 ${sx+48} ${y}`;
+      el("path", { d, class: "comp-stroke" }, svg);
+      txt(svg, mx, y - 14, ref, "ref-lbl", "middle");
+      txt(svg, mx, y + 18, val, "val-lbl", "middle");
+    }
+    function drawIC(svg, x, y, w, h, ref, part, leftPins, rightPins, pitch, startY) {
+      el("rect", { x, y, width: w, height: h, rx: 4, class: "ic-body" }, svg);
+      txt(svg, x, y - 10, `${ref}  ${part}`, "ref-lbl", "start");
+      const pos = { left: {}, right: {} };
+      leftPins.forEach((p, idx) => {
+        const py = startY + idx * pitch;
+        wire(svg, [[x - 16, py], [x, py]], "comp-stroke");
+        txt(svg, x - 4, py - 4, p[0], "pin-num", "end");
+        txt(svg, x + 7, py + 4, p[1], "pin-name", "start");
+        pos.left[p[0]] = { x: x - 16, y: py };
+      });
+      rightPins.forEach((p, idx) => {
+        const py = startY + idx * pitch;
+        wire(svg, [[x + w, py], [x + w + 16, py]], "comp-stroke");
+        txt(svg, x + w + 4, py - 4, p[0], "pin-num", "start");
+        txt(svg, x + w - 7, py + 4, p[1], "pin-name", "end");
+        pos.right[p[0]] = { x: x + w + 16, y: py };
+      });
+      return pos;
+    }
+
+    // =========================================================================
+    // SHEET 1: POWER (Type-C 5V -> MT3608 12V Boost + ME6211C33 3.3V LDO)
+    // =========================================================================
+    (function buildPower() {
+      const svg = document.getElementById("svg-power");
+
+      // Section labels
+      txt(svg, 22, 24, "1. Type-C 5V 输入 & 保护", "note-lbl", "start", { "font-weight": 700 });
+      txt(svg, 385, 24, "2. U5 MT3608 (5V → +12.36V 升压供电机)", "note-lbl", "start", { "font-weight": 700 });
+      txt(svg, 855, 24, "3. U3 ME6211 (5V → +3.3V)", "note-lbl", "start", { "font-weight": 700 });
+
+      // J1 TYPE-C-16P Connector (Power pins shown here; DP/DM shown in Sheet 2)
+      el("rect", { x: 22, y: 74, width: 92, height: 158, rx: 5, class: "hdr-body" }, svg);
+      txt(svg, 22, 64, "J1 TYPE-C-16P", "ref-lbl");
+      txt(svg, 30, 104, "VBUS (5V)", "pin-name");
+      txt(svg, 30, 144, "CC1", "pin-name");
+      txt(svg, 30, 182, "CC2", "pin-name");
+      txt(svg, 30, 218, "GND/壳", "pin-name");
+
+      // CC1 & CC2 independent 5.1k pull-downs (CRITICAL for C-to-C cable!)
+      drawResH(svg, 114, 140, 198, "R_CC1", "5.1k", -9, 17);
+      drawResH(svg, 114, 178, 198, "R_CC2", "5.1k", -9, 17);
+      wire(svg, [[114, 214], [198, 214]], "wire-gnd");
+      wire(svg, [[198, 140], [198, 250]], "wire-gnd");
+      dot(svg, 198, 178, "#64748b");
+      dot(svg, 198, 214, "#64748b");
+      drawGnd(svg, 198, 250);
+      txt(svg, 110, 274, "⚠️ 独立5.1k确保C-to-C供电", "warn-lbl", "middle");
+
+      // VBUS -> F1 2A PTC Fuse -> +5V Rail
+      wire(svg, [[114, 100], [134, 100]], "wire-pwr");
+      el("rect", { x: 134, y: 92, width: 42, height: 16, rx: 2, class: "comp-fill" }, svg);
+      wire(svg, [[134, 100], [176, 100]], "comp-stroke");
+      txt(svg, 155, 84, "F1", "ref-lbl", "middle");
+      txt(svg, 155, 121, "2A 自恢复", "val-lbl", "middle");
+
+      // +5V Main Rail (y=100) from F1 to L1
+      wire(svg, [[176, 100], [392, 100]], "wire-pwr", "+5V");
+      // +5V Net Tag
+      dot(svg, 258, 100, "#dc2626");
+      wire(svg, [[258, 100], [258, 60]], "wire-pwr", "+5V");
+      drawNetTag(svg, 258 - 33, 50, "+5V", "right", "#ea580c", "+5V");
+
+      // D2 TVS SMBJ5.0A
+      dot(svg, 222, 100, "#dc2626");
+      wire(svg, [[222, 100], [222, 144]], "wire-pwr", "+5V");
+      el("polygon", { points: "214,162 230,162 222,146", class: "comp-fill" }, svg);
+      el("line", { x1: 214, y1: 146, x2: 230, y2: 146, class: "comp-stroke" }, svg);
+      wire(svg, [[222, 162], [222, 214]], "wire-gnd");
+      drawGnd(svg, 222, 214);
+      txt(svg, 234, 156, "D2", "ref-lbl");
+      txt(svg, 234, 170, "SMBJ5.0A", "val-lbl");
+
+      // C1 (22uF/16V) & C2 (100nF) Boost Input Filter Caps
+      dot(svg, 362, 100, "#dc2626");
+      drawCapV(svg, 362, 100, 198, "C1,C2", "22µF+100n", "left");
+      drawGnd(svg, 362, 198);
+
+      // L1 10uH (>=3A) Boost Inductor along y=100
+      drawIndH(svg, 392, 100, 474, "L1", "10µH (≥3A)");
+
+      // SW Node at (474, 100) -> straight down to U5 Pin 1 (SW) AND right into D1 SS34
+      wire(svg, [[474, 100], [506, 100]], "wire-pwr", "+12V_VM");
+      dot(svg, 474, 100, "#dc2626");
+
+      // D1 SS34 Boost Rectifier Schottky Diode (Anode left -> Cathode right)
+      el("polygon", { points: "506,90 506,110 526,100", class: "comp-fill" }, svg);
+      el("line", { x1: 526, y1: 90, x2: 526, y2: 110, class: "comp-stroke" }, svg);
+      txt(svg, 516, 80, "D1", "ref-lbl", "middle");
+      txt(svg, 516, 124, "SS34 肖特基", "val-lbl", "middle");
+
+      // +12V_VM Boost Output Rail (y=100)
+      wire(svg, [[526, 100], [790, 100]], "wire-pwr", "+12V_VM");
+      drawNetTag(svg, 790, 100, "+12V_VM", "right", "#dc2626", "+12V_VM");
+      txt(svg, 792, 82, "实测 ≈ 12.36V", "note-lbl");
+
+      // U5 MT3608 (SOT23-6: Left 1 SW, 2 GND, 3 FB | Right 6 NC, 5 IN, 4 EN)
+      const u5 = drawIC(
+        svg, 490, 174, 122, 128, "U5", "MT3608 (SX1308)",
+        [["1", "SW"], ["2", "GND"], ["3", "FB"]],
+        [["6", "NC"], ["5", "IN"], ["4", "EN"]],
+        36, 206
+      );
+      // Pin 1 SW connects straight up to SW node (474, 100)
+      wire(svg, [[u5.left["1"].x, u5.left["1"].y], [474, u5.left["1"].y], [474, 100]], "wire-pwr", "+12V_VM");
+
+      // Pin 2 GND -> left to GND
+      wire(svg, [[u5.left["2"].x, u5.left["2"].y], [442, u5.left["2"].y]], "wire-gnd");
+      drawGnd(svg, 442, u5.left["2"].y);
+
+      // Pin 6 NC -> NC
+      drawNC(svg, u5.right["6"].x, u5.right["6"].y, 1);
+
+      // Pin 5 IN & Pin 4 EN -> tied together to +5V
+      wire(svg, [[u5.right["5"].x, u5.right["5"].y], [642, u5.right["5"].y], [642, u5.right["4"].y], [u5.right["4"].x, u5.right["4"].y]], "wire-pwr", "+5V");
+      dot(svg, 642, u5.right["5"].y, "#dc2626");
+      drawNetTag(svg, 648, (u5.right["5"].y + u5.right["4"].y) / 2, "+5V", "right", "#ea580c", "+5V");
+      wire(svg, [[642, (u5.right["5"].y + u5.right["4"].y) / 2], [648, (u5.right["5"].y + u5.right["4"].y) / 2]], "wire-pwr", "+5V");
+
+      // Pin 3 FB -> cleanly routed under U5 to R1 (100k 1%) / R2 (5.1k 1%) divider at x=730
+      wire(svg, [[u5.left["3"].x, u5.left["3"].y], [474, u5.left["3"].y], [474, 326], [730, 326]], "wire");
+      dot(svg, 730, 326, "#15803d");
+      dot(svg, 730, 100, "#dc2626");
+      drawResV(svg, 730, 100, 326, "R1", "100k 1%", "left");
+      drawResV(svg, 730, 326, 396, "R2", "5.1k 1%", "right");
+      drawGnd(svg, 730, 396);
+
+      // Boost Output Filter Caps C3, C4 (22uF/25V x 2)
+      dot(svg, 774, 100, "#dc2626");
+      drawCapV(svg, 774, 100, 210, "C3,C4", "22µF/25V×2", "right");
+      drawGnd(svg, 774, 210);
+
+      // Vertical divider between Boost and LDO sections
+      el("line", { x1: 862, y1: 38, x2: 862, y2: 372, stroke: "var(--border)", "stroke-width": 1.2, "stroke-dasharray": "4 4" }, svg);
+
+      // U3 ME6211C33M5G (Parallel branch: +5V -> +3.3V Low-Noise LDO)
+      const u3 = drawIC(
+        svg, 902, 174, 96, 114, "U3", "ME6211C33",
+        [["1", "VIN"], ["2", "VSS"], ["3", "CE"]],
+        [["5", "VOUT"], ["4", "NC"]],
+        36, 200
+      );
+      // +5V input net -> U3 Pin 1 (VIN) & Pin 3 (CE) + C8 10uF
+      wire(svg, [[868, 134], [868, u3.left["3"].y], [u3.left["3"].x, u3.left["3"].y]], "wire-pwr", "+5V");
+      wire(svg, [[868, u3.left["1"].y], [u3.left["1"].x, u3.left["1"].y]], "wire-pwr", "+5V");
+      dot(svg, 868, u3.left["1"].y, "#dc2626");
+      drawVcc(svg, 868, 134, "+5V", "+5V");
+      drawCapV(svg, 868, u3.left["3"].y, 350, "C8", "10µF", "right");
+      drawGnd(svg, 868, 350);
+
+      // U3 Pin 2 VSS -> compact GND right below Pin 2 (above Pin 3 CE wire)
+      wire(svg, [[u3.left["2"].x, u3.left["2"].y], [882, u3.left["2"].y]], "wire-gnd");
+      drawGnd(svg, 882, u3.left["2"].y);
+
+      // U3 Pin 4 NC
+      drawNC(svg, u3.right["4"].x, u3.right["4"].y, 1);
+
+      // U3 Pin 5 VOUT -> +3.3V + C9, C10
+      wire(svg, [[u3.right["5"].x, u3.right["5"].y], [1074, u3.right["5"].y]], "wire-pwr", "+3.3V");
+      drawVcc(svg, 1064, u3.right["5"].y, "+3.3V", "+3.3V");
+      dot(svg, 1028, u3.right["5"].y, "#dc2626");
+      drawCapV(svg, 1028, u3.right["5"].y, 314, "C9,C10", "10µF+100n", "right");
+      drawGnd(svg, 1028, 314);
+
+      // Bottom note
+      el("rect", { x: 22, y: 388, width: 670, height: 42, rx: 5, class: "info-box" }, svg);
+      txt(svg, 34, 405, "💡 供电并联优势：Type-C 5V 一路升压 12.36V 专供 TMC2209 步进驱动，另一路直进 ME6211 降 3.3V 供主控与陀螺仪。", "note-lbl");
+      txt(svg, 34, 422, "💡 布局要点：L1、D1、C1、C3/C4 必须紧贴 MT3608 形成最小环路，FB 反馈走线远离 L1 电感与 SW 开关节点。", "note-lbl");
+    })();
+
+    // =========================================================================
+    // SHEET 2: USB TO UART (TYPE-C 16P DATA + U8 CH340N SOP-8)
+    // =========================================================================
+    (function buildUsb() {
+      const svg = document.getElementById("svg-usb");
+
+      // Left block: TYPE-C 16P Data Pins Summary
+      el("rect", { x: 28, y: 54, width: 174, height: 210, rx: 5, class: "hdr-body" }, svg);
+      txt(svg, 28, 44, "USB1 TYPE-C-16P (数据端)", "ref-lbl");
+      txt(svg, 38, 84, "A6 (DP1) + B6 (DP2)", "pin-name");
+      txt(svg, 38, 120, "A7 (DN1) + B7 (DN2)", "pin-name");
+      txt(svg, 38, 160, "A8 (SBU1) / B8 (SBU2)", "note-lbl");
+      txt(svg, 38, 198, "A5(CC1) / B5(CC2)", "note-lbl");
+      txt(svg, 38, 224, "A4/B4/A9/B9 (VBUS)", "note-lbl");
+      txt(svg, 38, 248, "A1/B1/A12/B12 (GND)", "note-lbl");
+
+      // DP/DM wires out of TYPE-C 16P -> Net Tags USB_DP / USB_DM
+      wire(svg, [[202, 80], [286, 80]], "wire", "USB_UART");
+      drawNetTag(svg, 286, 80, "USB_DP", "right", "#7c3aed", "USB_UART");
+      wire(svg, [[202, 116], [286, 116]], "wire", "USB_UART");
+      drawNetTag(svg, 286, 116, "USB_DM", "right", "#7c3aed", "USB_UART");
+      drawNC(svg, 202, 156, 1);
+      txt(svg, 226, 160, "悬空 NC", "note-lbl");
+      txt(svg, 214, 202, "→ 各自 5.1kΩ 接地", "note-lbl");
+      txt(svg, 214, 226, "→ +5V（同图 1）", "note-lbl");
+      txt(svg, 214, 250, "→ GND（同图 1）", "note-lbl");
+
+      // Center: U8 CH340N (SOP-8, Crystal-less!)
+      // Pinout verified from WCH datasheet: Left 1 V3, 2 GND, 3 UD+, 4 UD- | Right 8 RTS#, 7 VCC, 6 TXD, 5 RXD
+      const u8 = drawIC(
+        svg, 495, 62, 150, 174, "U8", "CH340N (SOP-8 免晶振)",
+        [["1", "V3"], ["2", "GND"], ["3", "UD+"], ["4", "UD-"]],
+        [["8", "RTS#"], ["7", "VCC"], ["6", "TXD"], ["5", "RXD"]],
+        38, 92
+      );
+
+      // Pin 1 V3 -> +3.3V + C22 100nF (compact above Pin 3 UD+)
+      wire(svg, [[u8.left["1"].x, u8.left["1"].y], [412, u8.left["1"].y]], "wire-pwr", "+3.3V");
+      drawVcc(svg, 412, u8.left["1"].y, "+3.3V", "+3.3V");
+      dot(svg, 412, u8.left["1"].y, "#dc2626");
+      drawCapV(svg, 412, u8.left["1"].y, 130, "C22", "100nF", "left");
+      drawGnd(svg, 412, 130);
+
+      // Pin 2 GND -> compact GND right below Pin 2
+      wire(svg, [[u8.left["2"].x, u8.left["2"].y], [456, u8.left["2"].y]], "wire-gnd");
+      drawGnd(svg, 456, u8.left["2"].y);
+
+      // Pin 3 UD+ -> USB_DP
+      wire(svg, [[u8.left["3"].x, u8.left["3"].y], [444, u8.left["3"].y]], "wire", "USB_UART");
+      drawNetTag(svg, 444, u8.left["3"].y, "USB_DP", "left", "#7c3aed", "USB_UART");
+
+      // Pin 4 UD- -> USB_DM
+      wire(svg, [[u8.left["4"].x, u8.left["4"].y], [444, u8.left["4"].y]], "wire", "USB_UART");
+      drawNetTag(svg, 444, u8.left["4"].y, "USB_DM", "left", "#7c3aed", "USB_UART");
+
+      // Pin 8 RTS# -> NC
+      drawNC(svg, u8.right["8"].x, u8.right["8"].y, 1);
+
+      // Pin 7 VCC -> routed UP cleanly above TXD to +3.3V + C23 100nF (zero crossing!)
+      wire(svg, [[u8.right["7"].x, u8.right["7"].y], [712, u8.right["7"].y], [712, 66], [776, 66]], "wire-pwr", "+3.3V");
+      drawVcc(svg, 712, 66, "+3.3V", "+3.3V");
+      dot(svg, 712, 66, "#dc2626");
+      drawCapV(svg, 776, 66, 122, "C23", "100nF", "right");
+      drawGnd(svg, 776, 122);
+
+      // Pin 6 TXD -> RX1 (STM32 PA10 Pin 31) — CROSS CONNECTED!
+      wire(svg, [[u8.right["6"].x, u8.right["6"].y], [776, u8.right["6"].y]], "wire", "USB_UART");
+      drawNetTag(svg, 776, u8.right["6"].y, "RX1 (接PA10)", "right", "#7c3aed", "USB_UART");
+
+      // Pin 5 RXD -> TX1 (STM32 PA9 Pin 30) — CROSS CONNECTED!
+      wire(svg, [[u8.right["5"].x, u8.right["5"].y], [776, u8.right["5"].y]], "wire", "USB_UART");
+      drawNetTag(svg, 776, u8.right["5"].y, "TX1 (接PA9)", "right", "#7c3aed", "USB_UART");
+
+      // Warning & Usage Box
+      el("rect", { x: 28, y: 282, width: 924, height: 56, rx: 5, class: "warn-box" }, svg);
+      txt(svg, 42, 302, "⚠️ 3 个必看要点：1. 必须把原 TYPE-C 6P 换成 TYPE-C 16P（把 A6/B6 并联为 USB_DP，A7/B7 并联为 USB_DM，确保正反盲插都识别）；", "warn-lbl");
+      txt(svg, 42, 320, "2. CH340N 的 VCC(Pin7) 和 V3(Pin1) 均接 +3.3V，串口电平天然 3.3V 防倒灌；3. TXD(Pin6) 接 STM32 的 RX1(PA10)，RXD(Pin5) 接 TX1(PA9)！", "val-lbl");
+    })();
+
+    // =========================================================================
+    // SHEET 2: TMC2209 DRIVER + MOTOR 4P CONNECTOR
+    // =========================================================================
+    (function buildDriver() {
+      const svg = document.getElementById("svg-driver");
+
+      const leftPins = [
+        ["1", "OB2"], ["2", "ENN"], ["3", "GND"], ["4", "CPO"], ["5", "CPI"],
+        ["6", "VCP"], ["7", "SPREAD"], ["8", "5VOUT"], ["9", "MS1_AD0"], ["10", "MS2_AD1"],
+        ["11", "DIAG"], ["12", "INDEX"], ["13", "CLK"], ["14", "PDN_UART"]
+      ];
+      const rightPins = [
+        ["28", "VS"], ["27", "BRB"], ["26", "OB1"], ["25", "UNUSED"], ["24", "OA1"],
+        ["23", "BRA"], ["22", "VS"], ["21", "OA2"], ["20", "STDBY"], ["19", "DIR"],
+        ["18", "GND"], ["17", "VREF"], ["16", "STEP"], ["15", "VCC_IO"]
+      ];
+      const u1 = drawIC(svg, 380, 62, 198, 496, "U1", "TMC2209-LA-T", leftPins, rightPins, 33, 92);
+
+      // Pin 29 EP (Top Exposed Pad -> GND)
+      wire(svg, [[479, 62], [479, 44], [520, 44]], "wire-gnd");
+      txt(svg, 474, 54, "29 EP", "pin-num", "end");
+      drawGnd(svg, 520, 44);
+
+      // ---- LEFT SIDE ----
+      // 1 OB2 -> MOT_B- (routed cleanly up-and-left above R7!)
+      wire(svg, [[u1.left["1"].x, u1.left["1"].y], [348, u1.left["1"].y], [348, 44], [250, 44]], "wire-motor", "MOTOR");
+      drawNetTag(svg, 250, 44, "MOT_B-(蓝)", "left", "#2563eb", "MOTOR");
+
+      // 2 ENN -> TMC_ENN + R7 10k pull-up to +3.3V
+      wire(svg, [[u1.left["2"].x, u1.left["2"].y], [250, u1.left["2"].y]], "wire", "TMC_ENN");
+      dot(svg, 312, u1.left["2"].y, "#15803d");
+      drawResV(svg, 312, 68, u1.left["2"].y, "R7", "10k", "left");
+      drawVcc(svg, 312, 68, "+3.3V", "+3.3V");
+      drawNetTag(svg, 250, u1.left["2"].y, "TMC_ENN", "left", "#047857", "TMC_ENN");
+
+      // 3 GND
+      wire(svg, [[u1.left["3"].x, u1.left["3"].y], [326, u1.left["3"].y]], "wire-gnd");
+      drawGnd(svg, 326, u1.left["3"].y);
+
+      // 4 CPO <-> 5 CPI : C14 22nF/50V
+      wire(svg, [[u1.left["4"].x, u1.left["4"].y], [286, u1.left["4"].y]], "wire");
+      wire(svg, [[u1.left["5"].x, u1.left["5"].y], [286, u1.left["5"].y]], "wire");
+      drawCapV(svg, 286, u1.left["4"].y, u1.left["5"].y, "C14", "22nF/50V", "left");
+
+      // 6 VCP -> C15 100nF/25V -> +12V_VM (NOT GND!)
+      drawCapH(svg, 232, u1.left["6"].y, u1.left["6"].x, "C15", "100nF/25V", -12, 20);
+      wire(svg, [[232, u1.left["6"].y], [190, u1.left["6"].y]], "wire-pwr", "+12V_VM");
+      drawNetTag(svg, 190, u1.left["6"].y, "+12V_VM", "left", "#dc2626", "+12V_VM");
+      txt(svg, 208, u1.left["6"].y - 25, "⚠️接12V非地!", "warn-lbl", "middle");
+
+      // 7 SPREAD -> GND
+      wire(svg, [[u1.left["7"].x, u1.left["7"].y], [332, u1.left["7"].y]], "wire-gnd");
+      drawGnd(svg, 332, u1.left["7"].y);
+      txt(svg, 315, u1.left["7"].y + 4, "静音默认", "note-lbl", "end");
+
+      // 8 5VOUT -> C16 2.2uF to GND ONLY
+      wire(svg, [[u1.left["8"].x, u1.left["8"].y], [218, u1.left["8"].y]], "wire");
+      drawCapV(svg, 218, u1.left["8"].y, u1.left["8"].y + 38, "C16", "2.2µF/16V", "left");
+      drawGnd(svg, 218, u1.left["8"].y + 38);
+      txt(svg, 204, u1.left["8"].y - 6, "勿接外部5V", "warn-lbl", "end");
+
+      // 9 MS1_AD0 & 10 MS2_AD1 -> GND (UART Addr 0)
+      wire(svg, [[u1.left["9"].x, u1.left["9"].y], [332, u1.left["9"].y], [332, u1.left["10"].y], [u1.left["10"].x, u1.left["10"].y]], "wire-gnd");
+      drawGnd(svg, 332, u1.left["10"].y);
+      txt(svg, 314, u1.left["10"].y - 10, "地址=0 (8细分)", "note-lbl", "end");
+
+      // 11 DIAG -> TMC_DIAG
+      wire(svg, [[u1.left["11"].x, u1.left["11"].y], [260, u1.left["11"].y]], "wire", "TMC_DIAG");
+      drawNetTag(svg, 260, u1.left["11"].y, "TMC_DIAG", "left", "#047857", "TMC_DIAG");
+
+      // 12 INDEX -> NC
+      drawNC(svg, u1.left["12"].x, u1.left["12"].y, -1);
+
+      // 13 CLK -> GND (MUST!)
+      wire(svg, [[u1.left["13"].x, u1.left["13"].y], [332, u1.left["13"].y]], "wire-gnd");
+      drawGnd(svg, 332, u1.left["13"].y);
+      txt(svg, 314, u1.left["13"].y + 4, "⚠️必接地(内时钟)", "warn-lbl", "end");
+
+      // 14 PDN_UART -> TMC_UART_RX direct + R8 1k to TMC_UART_TX
+      const py14 = u1.left["14"].y;
+      wire(svg, [[u1.left["14"].x, py14], [295, py14]], "wire", "TMC_UART");
+      dot(svg, 295, py14, "#15803d");
+      wire(svg, [[295, py14], [190, py14]], "wire", "TMC_UART");
+      drawNetTag(svg, 190, py14, "TMC_UART_RX", "left", "#0f766e", "TMC_UART");
+      wire(svg, [[295, py14], [295, py14 + 36]], "wire", "TMC_UART");
+      drawResH(svg, 190, py14 + 36, 295, "R8", "1kΩ", -10, 18);
+      drawNetTag(svg, 190, py14 + 36, "TMC_UART_TX", "left", "#0f766e", "TMC_UART");
+
+      // ---- RIGHT SIDE ----
+      // 28 VS -> routed UP to y=38 rail for C11, C12, C13 (zero crossing with Pin 27!)
+      const py28 = u1.right["28"].y;
+      wire(svg, [[u1.right["28"].x, py28], [610, py28], [610, 38], [800, 38]], "wire-pwr", "+12V_VM");
+      drawNetTag(svg, 800, 38, "+12V_VM", "right", "#dc2626", "+12V_VM");
+      dot(svg, 650, 38, "#dc2626");
+      drawCapV(svg, 650, 38, 86, "C11,C12", "100nF×2", "right");
+      drawGnd(svg, 650, 86);
+      dot(svg, 748, 38, "#dc2626");
+      drawCapV(svg, 748, 38, 86, "C13", "100µF/35V", "right", true);
+      drawGnd(svg, 748, 86);
+
+      // 27 BRB -> R6 0.22R 1% -> GND
+      drawResH(svg, u1.right["27"].x, u1.right["27"].y, 672, "R6", "0.22Ω 1%", -10, 17);
+      drawGnd(svg, 672, u1.right["27"].y);
+
+      // 26 OB1 -> MOT_B+
+      wire(svg, [[u1.right["26"].x, u1.right["26"].y], [696, u1.right["26"].y]], "wire-motor", "MOTOR");
+      drawNetTag(svg, 696, u1.right["26"].y, "MOT_B+(红)", "right", "#2563eb", "MOTOR");
+
+      // 25 UNUSED -> NC
+      drawNC(svg, u1.right["25"].x, u1.right["25"].y, 1);
+
+      // 24 OA1 -> MOT_A+
+      wire(svg, [[u1.right["24"].x, u1.right["24"].y], [696, u1.right["24"].y]], "wire-motor", "MOTOR");
+      drawNetTag(svg, 696, u1.right["24"].y, "MOT_A+(黑)", "right", "#2563eb", "MOTOR");
+
+      // 23 BRA -> R5 0.22R 1% -> GND
+      drawResH(svg, u1.right["23"].x, u1.right["23"].y, 672, "R5", "0.22Ω 1%", -10, 17);
+      drawGnd(svg, 672, u1.right["23"].y);
+
+      // 22 VS -> +12V_VM (C12 100nF placed close on PCB, drawn in top VS bank)
+      const py22 = u1.right["22"].y;
+      wire(svg, [[u1.right["22"].x, py22], [696, py22]], "wire-pwr", "+12V_VM");
+      drawNetTag(svg, 696, py22, "+12V_VM", "right", "#dc2626", "+12V_VM");
+
+      // 21 OA2 -> MOT_A-
+      wire(svg, [[u1.right["21"].x, u1.right["21"].y], [696, u1.right["21"].y]], "wire-motor", "MOTOR");
+      drawNetTag(svg, 696, u1.right["21"].y, "MOT_A-(绿)", "right", "#2563eb", "MOTOR");
+
+      // 20 STDBY -> GND
+      wire(svg, [[u1.right["20"].x, u1.right["20"].y], [630, u1.right["20"].y]], "wire-gnd");
+      drawGnd(svg, 630, u1.right["20"].y);
+
+      // 19 DIR -> TMC_DIR
+      wire(svg, [[u1.right["19"].x, u1.right["19"].y], [696, u1.right["19"].y]], "wire", "TMC_DIR");
+      drawNetTag(svg, 696, u1.right["19"].y, "TMC_DIR", "right", "#047857", "TMC_DIR");
+
+      // 18 GND
+      wire(svg, [[u1.right["18"].x, u1.right["18"].y], [630, u1.right["18"].y]], "wire-gnd");
+      drawGnd(svg, 630, u1.right["18"].y);
+
+      // 17 VREF -> Divider 22k/10k from +3.3V -> 1.03V (0.39A default!)
+      const py17 = u1.right["17"].y;
+      wire(svg, [[u1.right["17"].x, py17], [865, py17]], "wire");
+      dot(svg, 805, py17, "#15803d");
+      dot(svg, 865, py17, "#15803d");
+      drawResV(svg, 805, py17 - 66, py17, "R3", "22k 1%", "right");
+      drawVcc(svg, 805, py17 - 66, "+3.3V", "+3.3V");
+      drawResV(svg, 805, py17, py17 + 62, "R4", "10k 1%", "right");
+      drawGnd(svg, 805, py17 + 62);
+      drawCapV(svg, 865, py17, py17 + 62, "C18", "100nF", "right");
+      drawGnd(svg, 865, py17 + 62);
+      txt(svg, 926, py17 - 10, "VREF = 1.03V", "ref-lbl");
+      txt(svg, 926, py17 + 8, "→ 默认 0.39A", "val-lbl");
+
+      // 16 STEP -> TMC_STEP
+      wire(svg, [[u1.right["16"].x, u1.right["16"].y], [696, u1.right["16"].y]], "wire", "TMC_STEP");
+      drawNetTag(svg, 696, u1.right["16"].y, "TMC_STEP", "right", "#047857", "TMC_STEP");
+
+      // 15 VCC_IO -> +3.3V + C17 100nF
+      const py15 = u1.right["15"].y;
+      wire(svg, [[u1.right["15"].x, py15], [696, py15]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 696, py15, "+3.3V", "right", "#d97706", "+3.3V");
+      dot(svg, 646, py15, "#dc2626");
+      drawCapV(svg, 646, py15, py15 + 48, "C17", "100nF", "left");
+      drawGnd(svg, 646, py15 + 48);
+
+      // J2 Motor 4P Connector Box (Top-Right)
+      el("rect", { x: 890, y: 122, width: 146, height: 186, rx: 6, class: "hdr-body" }, svg);
+      txt(svg, 890, 112, "J2 电机4P直插端子", "ref-lbl");
+      txt(svg, 963, 142, "36HM1503A4", "note-lbl", "middle");
+      const mPins = [
+        ["1", "A+ 黑", "MOT_A+(黑)"],
+        ["2", "A- 绿", "MOT_A-(绿)"],
+        ["3", "B+ 红", "MOT_B+(红)"],
+        ["4", "B- 蓝", "MOT_B-(蓝)"]
+      ];
+      mPins.forEach((mp, idx) => {
+        const my = 172 + idx * 36;
+        wire(svg, [[870, my], [890, my]], "wire-motor", "MOTOR");
+        txt(svg, 898, my + 4, `${mp[0]}  ${mp[1]}`, "pin-name", "start");
+        drawNetTag(svg, 870, my, mp[2], "left", "#2563eb", "MOTOR");
+      });
+      txt(svg, 963, 326, "推荐 KF141V 免焊按压端子", "note-lbl", "middle");
+      txt(svg, 963, 342, "或 XH2.54-4P 防呆插座", "note-lbl", "middle");
+    })();
+
+    // =========================================================================
+    // SHEET 3: BMI270 IMU (4-WIRE SPI)
+    // =========================================================================
+    (function buildImu() {
+      const svg = document.getElementById("svg-imu");
+      const leftPins = [
+        ["1", "SDO"], ["2", "ASDX"], ["3", "ASCX"], ["4", "INT1"],
+        ["5", "VDDIO"], ["6", "GNDIO"], ["7", "GND"]
+      ];
+      const rightPins = [
+        ["14", "SDX"], ["13", "SCX"], ["12", "CSB"], ["11", "OSDO"],
+        ["10", "OCSB"], ["9", "INT2"], ["8", "VDD"]
+      ];
+      const u2 = drawIC(svg, 390, 62, 180, 260, "U2", "BMI270 (LGA-14)", leftPins, rightPins, 34, 92);
+
+      // Left pins
+      wire(svg, [[u2.left["1"].x, u2.left["1"].y], [280, u2.left["1"].y]], "wire", "IMU_SPI");
+      drawNetTag(svg, 280, u2.left["1"].y, "IMU_MISO", "left", "#1d4ed8", "IMU_SPI");
+
+      // 2 ASDX & 3 ASCX -> GND
+      wire(svg, [[u2.left["2"].x, u2.left["2"].y], [332, u2.left["2"].y], [332, u2.left["3"].y], [u2.left["3"].x, u2.left["3"].y]], "wire-gnd");
+      drawGnd(svg, 332, u2.left["3"].y);
+      txt(svg, 316, u2.left["2"].y + 18, "辅I2C未用接地", "note-lbl", "end");
+
+      // 4 INT1 -> IMU_INT1
+      wire(svg, [[u2.left["4"].x, u2.left["4"].y], [280, u2.left["4"].y]], "wire", "IMU_INT1");
+      drawNetTag(svg, 280, u2.left["4"].y, "IMU_INT1", "left", "#1d4ed8", "IMU_INT1");
+
+      // 5 VDDIO -> +3.3V + C20 100nF
+      wire(svg, [[u2.left["5"].x, u2.left["5"].y], [280, u2.left["5"].y]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 280, u2.left["5"].y, "+3.3V", "left", "#d97706", "+3.3V");
+      dot(svg, 326, u2.left["5"].y, "#dc2626");
+      drawCapV(svg, 326, u2.left["5"].y, u2.left["5"].y + 52, "C20", "100nF", "left");
+      drawGnd(svg, 326, u2.left["5"].y + 52);
+
+      // 6 GNDIO & 7 GND -> GND
+      wire(svg, [[u2.left["6"].x, u2.left["6"].y], [354, u2.left["6"].y], [354, u2.left["7"].y], [u2.left["7"].x, u2.left["7"].y]], "wire-gnd");
+      drawGnd(svg, 354, u2.left["7"].y);
+
+      // Right pins
+      // 14 SDX -> IMU_MOSI
+      wire(svg, [[u2.right["14"].x, u2.right["14"].y], [625, u2.right["14"].y]], "wire", "IMU_SPI");
+      drawNetTag(svg, 625, u2.right["14"].y, "IMU_MOSI", "right", "#1d4ed8", "IMU_SPI");
+
+      // 13 SCX -> IMU_SCK
+      wire(svg, [[u2.right["13"].x, u2.right["13"].y], [625, u2.right["13"].y]], "wire", "IMU_SPI");
+      drawNetTag(svg, 625, u2.right["13"].y, "IMU_SCK", "right", "#1d4ed8", "IMU_SPI");
+
+      // 12 CSB -> IMU_CS + R9 10k pull-up to +3.3V (placed at x=745, totally clear of MOSI/SCK!)
+      wire(svg, [[u2.right["12"].x, u2.right["12"].y], [780, u2.right["12"].y]], "wire", "IMU_SPI");
+      dot(svg, 745, u2.right["12"].y, "#15803d");
+      drawResV(svg, 745, 86, u2.right["12"].y, "R9", "10k", "right");
+      drawVcc(svg, 745, 86, "+3.3V", "+3.3V");
+      drawNetTag(svg, 780, u2.right["12"].y, "IMU_CS", "right", "#1d4ed8", "IMU_SPI");
+
+      // 11 OSDO, 10 OCSB, 9 INT2 -> NC
+      drawNC(svg, u2.right["11"].x, u2.right["11"].y, 1);
+      drawNC(svg, u2.right["10"].x, u2.right["10"].y, 1);
+      drawNC(svg, u2.right["9"].x, u2.right["9"].y, 1);
+
+      // 8 VDD -> +3.3V + C19 100nF
+      wire(svg, [[u2.right["8"].x, u2.right["8"].y], [680, u2.right["8"].y]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 680, u2.right["8"].y, "+3.3V", "right", "#d97706", "+3.3V");
+      dot(svg, 634, u2.right["8"].y, "#dc2626");
+      drawCapV(svg, 634, u2.right["8"].y, u2.right["8"].y + 46, "C19", "100nF", "right");
+      drawGnd(svg, 634, u2.right["8"].y + 46);
+
+      // Design notes box
+      el("rect", { x: 40, y: 348, width: 900, height: 44, rx: 5, class: "info-box" }, svg);
+      txt(svg, 54, 366, "💡 4线 SPI 优势：相比 I2C，STM32 开机通过 SPI1（最高 10MHz）仅需 ~8ms 即可把 8KB 博世官方配置表写入 BMI270，且抗干扰强。", "note-lbl");
+      txt(svg, 54, 383, "💡 PCB 布局：C19/C20 紧贴 BMI270 的 8/5 脚放置；芯片尽量放在 PCB 中央远离大电流电机走线与边缘螺丝孔，丝印标出 X/Y 轴方向。", "note-lbl");
+    })();
+
+    // =========================================================================
+    // SHEET 4: STM32F103C8T6 MINIMAL SYSTEM & PERIPHERALS
+    // =========================================================================
+    (function buildMcu() {
+      const svg = document.getElementById("svg-mcu");
+      const leftPins = [
+        ["1", "VBAT"], ["2", "PC13"], ["3", "PC14"], ["4", "PC15"],
+        ["5", "PD0-OSC_IN"], ["6", "PD1-OSC_OUT"], ["7", "NRST"], ["8", "VSSA"],
+        ["9", "VDDA"], ["10", "PA0 (TIM2_CH1)"], ["11", "PA1"], ["12", "PA2 (TX2)"],
+        ["13", "PA3 (RX2)"], ["14", "PA4 (NSS1)"], ["15", "PA5 (SCK1)"], ["16", "PA6 (MISO1)"],
+        ["17", "PA7 (MOSI1)"], ["18", "PB0"], ["19", "PB1"], ["20", "PB2 (BOOT1)"],
+        ["21", "PB10"], ["22", "PB11"], ["23", "VSS_1"], ["24", "VDD_1"]
+      ];
+      const rightPins = [
+        ["48", "VDD_3"], ["47", "VSS_3"], ["46", "PB9"], ["45", "PB8"],
+        ["44", "BOOT0"], ["43", "PB7 (SDA1预留)"], ["42", "PB6 (SCL1预留)"], ["41", "PB5"],
+        ["40", "PB4"], ["39", "PB3"], ["38", "PA15"], ["37", "PA14 (SWCLK)"],
+        ["36", "VDD_2"], ["35", "VSS_2"], ["34", "PA13 (SWDIO)"], ["33", "PA12"],
+        ["32", "PA11"], ["31", "PA10 (RX1)"], ["30", "PA9 (TX1)"], ["29", "PA8"],
+        ["28", "PB15"], ["27", "PB14"], ["26", "PB13"], ["25", "PB12"]
+      ];
+      const u4 = drawIC(svg, 415, 52, 240, 694, "U4", "STM32F103C8T6", leftPins, rightPins, 28, 76);
+
+      // ---- LEFT SIDE ----
+      // 1 VBAT -> +3.3V
+      wire(svg, [[u4.left["1"].x, u4.left["1"].y], [348, u4.left["1"].y]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 348, u4.left["1"].y, "+3.3V", "left", "#d97706", "+3.3V");
+
+      // 2 PC13 -> LED_RUN + R13 1k -> +3.3V
+      const py2 = u4.left["2"].y;
+      wire(svg, [[u4.left["2"].x, py2], [350, py2]], "wire");
+      // LED symbol pointing right->left (cathode on PC13)
+      el("polygon", { points: "350,104 334,96 334,112", class: "comp-fill" }, svg);
+      el("line", { x1: 350, y1: 96, x2: 350, y2: 112, class: "comp-stroke" }, svg);
+      txt(svg, 342, 91, "LED1", "ref-lbl", "middle");
+      drawResH(svg, 272, py2, 334, "R13", "1k", -10, 17);
+      drawNetTag(svg, 272, py2, "+3.3V", "left", "#d97706", "+3.3V");
+
+      // 3,4 PC14, PC15 -> NC
+      drawNC(svg, u4.left["3"].x, u4.left["3"].y, -1);
+      drawNC(svg, u4.left["4"].x, u4.left["4"].y, -1);
+
+      // 5 PD0 & 6 PD1 -> 8MHz Crystal Y1 + C25/C26 20pF
+      const py5 = u4.left["5"].y, py6 = u4.left["6"].y;
+      wire(svg, [[u4.left["5"].x, py5], [272, py5]], "wire");
+      wire(svg, [[u4.left["6"].x, py6], [272, py6]], "wire");
+      // Crystal vertical at x=298
+      el("line", { x1: 298, y1: py5, x2: 298, y2: py5 + 7, class: "comp-stroke" }, svg);
+      el("line", { x1: 290, y1: py5 + 7, x2: 306, y2: py5 + 7, class: "comp-stroke" }, svg);
+      el("rect", { x: 292, y: py5 + 10, width: 12, height: 8, class: "comp-fill" }, svg);
+      el("line", { x1: 290, y1: py6 - 7, x2: 306, y2: py6 - 7, class: "comp-stroke" }, svg);
+      el("line", { x1: 298, y1: py6 - 7, x2: 298, y2: py6, class: "comp-stroke" }, svg);
+      dot(svg, 298, py5, "#15803d"); dot(svg, 298, py6, "#15803d");
+      txt(svg, 314, (py5 + py6) / 2 + 4, "Y1 8MHz", "ref-lbl");
+      // C25 / C26 20pF to GND on left of Y1
+      drawCapH(svg, 224, py5, 272, "C25", "20pF", -8, 16);
+      drawCapH(svg, 224, py6, 272, "C26", "20pF", -8, 16);
+      wire(svg, [[224, py5], [224, py6 + 18]], "wire-gnd");
+      drawGnd(svg, 224, py6 + 18);
+
+      // 7 NRST -> R10 10k to +3.3V + C27 100nF to GND + SW1 Reset
+      const py7 = u4.left["7"].y;
+      wire(svg, [[u4.left["7"].x, py7], [166, py7]], "wire");
+      dot(svg, 315, py7, "#15803d");
+      drawResH(svg, 118, py7, 166, "R10", "10k", -10, 17);
+      drawNetTag(svg, 118, py7, "+3.3V", "left", "#d97706", "+3.3V");
+      txt(svg, 232, py7 - 7, "C27 100nF & SW1(复位)→GND", "note-lbl", "middle");
+      wire(svg, [[315, py7], [315, py7 + 16]], "wire-gnd");
+      drawGnd(svg, 315, py7 + 16);
+
+      // 8 VSSA -> GND
+      wire(svg, [[u4.left["8"].x, u4.left["8"].y], [358, u4.left["8"].y]], "wire-gnd");
+      drawGnd(svg, 358, u4.left["8"].y);
+
+      // 9 VDDA -> +3.3V
+      wire(svg, [[u4.left["9"].x, u4.left["9"].y], [348, u4.left["9"].y]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 348, u4.left["9"].y, "+3.3V", "left", "#d97706", "+3.3V");
+
+      // Functional Signals (10..22)
+      const leftNets = [
+        ["10", "TMC_STEP", "#047857", "TMC_STEP"],
+        ["11", "TMC_DIR", "#047857", "TMC_DIR"],
+        ["12", "TMC_UART_TX", "#0f766e", "TMC_UART"],
+        ["13", "TMC_UART_RX", "#0f766e", "TMC_UART"],
+        ["14", "IMU_CS", "#1d4ed8", "IMU_SPI"],
+        ["15", "IMU_SCK", "#1d4ed8", "IMU_SPI"],
+        ["16", "IMU_MISO", "#1d4ed8", "IMU_SPI"],
+        ["17", "IMU_MOSI", "#1d4ed8", "IMU_SPI"],
+        ["18", "TMC_ENN", "#047857", "TMC_ENN"],
+        ["19", "TMC_DIAG", "#047857", "TMC_DIAG"],
+        ["21", "IMU_INT1", "#1d4ed8", "IMU_INT1"]
+      ];
+      leftNets.forEach(([pin, lbl, col, grp]) => {
+        const p = u4.left[pin];
+        wire(svg, [[p.x, p.y], [315, p.y]], "wire", grp);
+        drawNetTag(svg, 315, p.y, lbl, "left", col, grp);
+      });
+
+      // 20 PB2 (BOOT1) -> R12 10k -> GND (compact GND clear of Pin 21)
+      const py20 = u4.left["20"].y;
+      drawResH(svg, 336, py20, u4.left["20"].x, "R12", "10k", -8, 16);
+      drawGnd(svg, 336, py20);
+
+      // 22 PB11 -> SW2 ZERO Key to GND
+      const py22 = u4.left["22"].y;
+      wire(svg, [[u4.left["22"].x, py22], [326, py22]], "wire");
+      el("rect", { x: 222, y: py22 - 11, width: 104, height: 22, rx: 4, class: "hdr-body" }, svg);
+      txt(svg, 274, py22 + 4, "SW2 归零键→GND", "pin-name", "middle");
+
+      // 23 VSS_1 -> GND, 24 VDD_1 -> +3.3V
+      wire(svg, [[u4.left["23"].x, u4.left["23"].y], [358, u4.left["23"].y]], "wire-gnd");
+      drawGnd(svg, 358, u4.left["23"].y);
+      wire(svg, [[u4.left["24"].x, u4.left["24"].y], [348, u4.left["24"].y]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 348, u4.left["24"].y, "+3.3V", "left", "#d97706", "+3.3V");
+
+      // ---- RIGHT SIDE ----
+      // 48 VDD_3, 36 VDD_2 -> +3.3V
+      ["48", "36"].forEach(pin => {
+        const p = u4.right[pin];
+        wire(svg, [[p.x, p.y], [726, p.y]], "wire-pwr", "+3.3V");
+        drawNetTag(svg, 726, p.y, "+3.3V", "right", "#d97706", "+3.3V");
+      });
+      // 47 VSS_3, 35 VSS_2 -> GND
+      ["47", "35"].forEach(pin => {
+        const p = u4.right[pin];
+        wire(svg, [[p.x, p.y], [710, p.y]], "wire-gnd");
+        drawGnd(svg, 710, p.y);
+      });
+
+      // 44 BOOT0 -> R11 10k -> GND (CRITICAL!)
+      const py44 = u4.right["44"].y;
+      drawResH(svg, u4.right["44"].x, py44, 756, "R11", "10k", -8, 16);
+      drawGnd(svg, 756, py44);
+      txt(svg, 774, py44 + 4, "⚠️必下拉(从Flash启动)", "warn-lbl");
+
+      // 37 PA14(SWCLK) & 34 PA13(SWDIO) -> J3 SWD 4P Header
+      const py37 = u4.right["37"].y, py34 = u4.right["34"].y;
+      wire(svg, [[u4.right["37"].x, py37], [860, py37]], "wire");
+      wire(svg, [[u4.right["34"].x, py34], [860, py34]], "wire");
+      el("rect", { x: 860, y: py37 - 44, width: 170, height: 152, rx: 6, class: "hdr-body" }, svg);
+      txt(svg, 860, py37 - 54, "J3 SWD 4P 烧录口 (ST-Link)", "ref-lbl");
+      txt(svg, 872, py37 - 20, "1  +3.3V", "pin-name");
+      txt(svg, 872, py37 + 4, "2  SWCLK (PA14)", "pin-name");
+      txt(svg, 872, py34 + 4, "3  SWDIO (PA13)", "pin-name");
+      txt(svg, 872, py34 + 28, "4  GND", "pin-name");
+      wire(svg, [[836, py37 - 24], [860, py37 - 24]], "wire-pwr", "+3.3V");
+      drawNetTag(svg, 836, py37 - 24, "+3.3V", "left", "#d97706", "+3.3V");
+      wire(svg, [[842, py34 + 24], [860, py34 + 24]], "wire-gnd");
+      drawGnd(svg, 842, py34 + 24);
+
+      // 31 PA10(RX1) & 30 PA9(TX1) -> J4 UART1 3P Debug Header
+      const py31 = u4.right["31"].y, py30 = u4.right["30"].y;
+      wire(svg, [[u4.right["31"].x, py31], [860, py31]], "wire");
+      wire(svg, [[u4.right["30"].x, py30], [860, py30]], "wire");
+      el("rect", { x: 860, y: py31 - 18, width: 170, height: 92, rx: 6, class: "hdr-body" }, svg);
+      txt(svg, 860, py31 - 26, "J4 串口调试口 (看角度)", "ref-lbl");
+      txt(svg, 872, py31 + 4, "1  RX1 (PA10)", "pin-name");
+      txt(svg, 872, py30 + 4, "2  TX1 (PA9)", "pin-name");
+      txt(svg, 872, py30 + 32, "3  GND", "pin-name");
+      wire(svg, [[842, py30 + 28], [860, py30 + 28]], "wire-gnd");
+      drawGnd(svg, 842, py30 + 28);
+
+      // Decoupling Bank Info Box (Top-Right)
+      el("rect", { x: 808, y: 54, width: 254, height: 102, rx: 6, class: "info-box" }, svg);
+      txt(svg, 820, 74, "电源退耦电容组（紧贴引脚放置）", "ref-lbl");
+      txt(svg, 820, 96, "• C21 100nF: VDD_1 (Pin24) ↔ GND", "val-lbl");
+      txt(svg, 820, 114, "• C22 100nF: VDD_2 (Pin36) ↔ GND", "val-lbl");
+      txt(svg, 820, 132, "• C23 100nF: VDD_3 (Pin48) ↔ GND", "val-lbl");
+      txt(svg, 820, 149, "• C24 100nF+1µF: VDDA (Pin9) ↔ GND", "val-lbl");
+
+      // Optional I2C1 Mag expansion note
+      el("rect", { x: 740, y: 650, width: 320, height: 84, rx: 6, class: "info-box" }, svg);
+      txt(svg, 752, 670, "预留扩展提示", "ref-lbl");
+      txt(svg, 752, 690, "• PB6/PB7 预留 I2C1，后续若需防水平偏航漂移，", "note-lbl");
+      txt(svg, 752, 706, "  可直接外挂一颗 QMC5883P 磁力计。", "note-lbl");
+      txt(svg, 752, 722, "• 其余未标注引脚（PB3~PB9 等）悬空即可。", "note-lbl");
+    })();
+
+    // =========================================================================
+    // WIRING CHECKLIST & BOM TABLES
+    // =========================================================================
+    const wiringRows = [
+      ["TMC_STEP", "U4 Pin10 (PA0 / TIM2_CH1)", "U1 Pin16 (STEP)", "直连（硬件定时器精确发步进脉冲）"],
+      ["TMC_DIR", "U4 Pin11 (PA1)", "U1 Pin19 (DIR)", "直连（控制步进电机正反转）"],
+      ["TMC_ENN", "U4 Pin18 (PB0)", "U1 Pin2 (ENN)", "加 R7 = 10kΩ 上拉到 +3.3V（复位时关闭电机）"],
+      ["TMC_DIAG", "U4 Pin19 (PB1)", "U1 Pin11 (DIAG)", "直连（无传感器堵转检测 / 报错信号）"],
+      ["TMC_UART_RX", "U4 Pin13 (PA3 / RX2)", "U1 Pin14 (PDN_UART)", "直连（单线串口接收）"],
+      ["TMC_UART_TX", "U4 Pin12 (PA2 / TX2)", "U1 Pin14 (PDN_UART)", "必须串联 R8 = 1kΩ 电阻后再接到 PDN_UART！"],
+      ["IMU_CS", "U4 Pin14 (PA4)", "U2 Pin12 (CSB)", "加 R9 = 10kΩ 上拉到 +3.3V（拉低片选进入SPI）"],
+      ["IMU_SCK", "U4 Pin15 (PA5 / SPI1_SCK)", "U2 Pin13 (SCX)", "直连（SPI 时钟线，尽量短）"],
+      ["IMU_MISO", "U4 Pin16 (PA6 / SPI1_MISO)", "U2 Pin1 (SDO)", "直连（SPI 数据回传）"],
+      ["IMU_MOSI", "U4 Pin17 (PA7 / SPI1_MOSI)", "U2 Pin14 (SDX)", "直连（SPI 数据写入 & 上电发 8KB 配置）"],
+      ["IMU_INT1", "U4 Pin21 (PB10)", "U2 Pin4 (INT1)", "直连（陀螺仪数据就绪外部中断）"],
+      ["RX1 (串口交叉)", "U8 CH340N Pin6 (TXD)", "U4 Pin31 (PA10 / RX1)", "⚠️ 交叉连接！CH340N 发 → STM32 收"],
+      ["TX1 (串口交叉)", "U8 CH340N Pin5 (RXD)", "U4 Pin30 (PA9 / TX1)", "⚠️ 交叉连接！STM32 发 → CH340N 收"],
+      ["USB_DP / USB_DM", "USB1 A6+B6 / A7+B7", "U8 Pin3 (UD+) / Pin4 (UD-)", "TYPE-C 16P 正反面 DP/DM 必须对应并联，PCB 等长差分走线"],
+      ["电机4线", "U1 OA1(24)/OA2(21)/OB1(26)/OB2(1)", "J2 Pin 1 / 2 / 3 / 4", "线宽 ≥0.8mm，丝印标：1黑A+ / 2绿A- / 3红B+ / 4蓝B-"]
+    ];
+
+    const wTbody = document.getElementById("wiring-tbody");
+    function updateProgress() {
+      const checks = wTbody.querySelectorAll("input[type=checkbox]");
+      const done = Array.from(checks).filter(c => c.checked).length;
+      document.getElementById("check-progress").textContent = `已完成 ${done} / ${checks.length}`;
+    }
+    wiringRows.forEach((r) => {
+      const tr = document.createElement("tr");
+      tr.className = "hover:bg-[var(--secondary)]/30";
+      tr.innerHTML = `
+        <td class="py-2 px-3"><input type="checkbox" class="accent-[var(--primary)] cursor-pointer" /></td>
+        <td class="py-2 px-3 font-mono font-bold text-emerald-600">${r[0]}</td>
+        <td class="py-2 px-3 font-mono">${r[1]}</td>
+        <td class="py-2 px-3 font-mono">${r[2]}</td>
+        <td class="py-2 px-3 text-[var(--muted-foreground)]">${r[3]}</td>
+      `;
+      tr.querySelector("input").addEventListener("change", (e) => {
+        tr.classList.toggle("opacity-50", e.target.checked);
+        updateProgress();
+      });
+      wTbody.appendChild(tr);
+    });
+
+    const bomRows = [
+      ["U8", "CH340N (内置晶振 USB 转串口)", "SOP-8", "1", "免外部 12MHz 晶振，VCC 与 V3 同接 +3.3V，立创基础库常备"],
+      ["U5", "MT3608 (或 SX1308，引脚完全兼容)", "SOT-23-6", "1", "5V→12.36V 升压芯片（替换原 TPS54302，几毛钱一颗）"],
+      ["J1", "TYPE-C-16P 贴片母座 (供电+USB数据)", "USB-C 16P", "1", "如 KH-TYPE-C-16P（必须 16P 才有 D+/D- 数据脚！）"],
+      ["R_CC1, R_CC2", "5.1kΩ ±1% 下拉电阻", "0603", "2", "⚠️ 必须各自独立下拉到 GND，否则双头 C 线不出 5V"],
+      ["F1", "2A 自恢复保险丝 (PPTC, 6V~16V)", "1206", "1", "Type-C 输入过流保护，防止短路伤电脑 USB 口"],
+      ["L1", "10µH 功率电感 (饱和电流 ≥3A)", "SWPA5040 / 6045", "1", "MT3608 升压主电感（如顺络 SWPA5040S100MT）"],
+      ["D1", "SS34 肖特基二极管 (40V / 3A)", "SMA", "1", "MT3608 升压续流整流二极管（必须用肖特基，勿用1N4007）"],
+      ["D2", "SMBJ5.0A 单向 TVS 管", "SMB", "1", "5V USB 输入防静电/防插拔浪涌保护"],
+      ["C13", "100µF / 35V 贴片铝电解或固态电容", "SMD 6.3×7.7mm", "1", "⚠️ 极重要！紧贴 U1 VS 脚，吸收电机反电动势防烧芯片"],
+      ["C3, C4", "22µF / 25V 贴片陶瓷电容 (X5R)", "0805 或 1206", "2", "⚠️ MT3608 12V 输出滤波，耐压必须 ≥25V"],
+      ["C1", "22µF / 16V 贴片陶瓷电容 (X5R)", "0805", "1", "MT3608 5V 输入储能滤波"],
+      ["C8, C9", "10µF / 16V 贴片陶瓷电容 (X5R)", "0805 或 0603", "2", "ME6211 3.3V LDO 输入输出滤波"],
+      ["R1, R2", "R1=100kΩ(1%), R2=5.1kΩ(1%)", "0603", "各1", "MT3608 反馈分压，输出 12.36V（均为立创基础库）"],
+      ["R5, R6", "0.22 Ω ±1% 精密采样电阻 (≥0.25W)", "0805 或 1206", "2", "TMC2209 BRA/BRB 电流检测（专配 0.4A 小电流电机）"],
+      ["R3, R4", "R3=22kΩ(1%), R4=10kΩ(1%)", "0603", "各1", "TMC2209 VREF 分压 = 1.03V，硬件锁死 0.39A 安全电流"],
+      ["R7,R9,R10,R11,R12", "10kΩ ±5% 上下拉电阻", "0603", "5", "ENN/CS/NRST 上拉，BOOT0/PB2 下拉"],
+      ["R8, R13", "1kΩ ±5% 限流/串口隔离电阻", "0603", "2", "R8 用于 TMC2209 单线 UART；R13 为状态 LED 限流"],
+      ["C16", "2.2µF / 16V 贴片陶瓷电容 (X7R)", "0603", "1", "TMC2209 5VOUT(Pin8) 专用退耦电容"],
+      ["C14", "22nF / 50V 贴片陶瓷电容 (X7R)", "0603", "1", "TMC2209 CPO↔CPI 电荷泵飞跨电容"],
+      ["C2,C10~C12,C15,C17~C24,C27", "100nF (0.1µF) / 25V 陶瓷电容", "0603", "14", "各芯片电源退耦、VCP 电荷泵、复位滤波"],
+      ["Y1, C25, C26", "8MHz 晶振 + 20pF 负载电容 ×2", "3225 + 0603", "1套", "STM32 外部高速时钟"],
+      ["J2", "KF141V-2.54-4P 免焊按压端子 (或 XH2.54-4P)", "2.54mm 4P", "1", "36HM1503A4 步进电机 4 线直插接口"],
+      ["J3, J4", "2.54mm 单排针 4P(SWD) + 3P(串口)", "2.54mm", "各1", "ST-Link 烧录口 & 串口看实时角度"],
+      ["SW1, SW2, LED1", "微动按键 ×2 + 0603 LED ×1", "3×4mm / 0603", "1套", "复位键 + 一键归零键 + 状态指示灯"]
+    ];
+    const bTbody = document.getElementById("bom-tbody");
+    bomRows.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.className = "hover:bg-[var(--secondary)]/30";
+      tr.innerHTML = `
+        <td class="py-2 px-3 font-mono font-bold text-blue-600">${r[0]}</td>
+        <td class="py-2 px-3 font-medium">${r[1]}</td>
+        <td class="py-2 px-3 font-mono text-[var(--muted-foreground)]">${r[2]}</td>
+        <td class="py-2 px-3 font-mono text-center">${r[3]}</td>
+        <td class="py-2 px-3 text-[var(--muted-foreground)]">${r[4]}</td>
+      `;
+      bTbody.appendChild(tr);
+    });
+
+    // =========================================================================
+    // TAB SWITCHING & NET HIGHLIGHTING
+    // =========================================================================
+    const tabBtns = document.querySelectorAll(".tab-btn");
+    const sheets = document.querySelectorAll(".sheet-card");
+    const bomSec = document.getElementById("bom-section");
+    const sheetsBox = document.getElementById("sheets-container");
+    const netbar = document.getElementById("netbar");
+
+    tabBtns.forEach(btn => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        tabBtns.forEach(b => {
+          const active = b === btn;
+          b.className = active
+            ? "tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+            : "tab-btn px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]";
+        });
+        if (target === "bom") {
+          sheetsBox.classList.add("hidden");
+          netbar.classList.add("hidden");
+          bomSec.classList.remove("hidden");
+        } else {
+          bomSec.classList.add("hidden");
+          sheetsBox.classList.remove("hidden");
+          netbar.classList.remove("hidden");
+          sheets.forEach(s => {
+            s.classList.toggle("hidden", target !== "all" && s.dataset.sheet !== target);
+          });
+        }
+      });
+    });
+
+    let activeNet = null;
+    window.toggleNet = function(net) {
+      if (net === "clear" || activeNet === net) {
+        activeNet = null;
+        document.body.classList.remove("net-hl-on");
+        document.querySelectorAll("[data-net].is-active").forEach(n => n.classList.remove("is-active"));
+        return;
+      }
+      activeNet = net;
+      document.body.classList.add("net-hl-on");
+      document.querySelectorAll("[data-net]").forEach(n => {
+        n.classList.toggle("is-active", n.dataset.net === net);
+      });
+    };
+    document.querySelectorAll(".hl-btn").forEach(b => {
+      b.addEventListener("click", () => toggleNet(b.dataset.hl));
+    });
+  </script>
+</body>
+</html>

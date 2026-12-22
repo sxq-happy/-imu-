@@ -1,0 +1,12 @@
+Output/*.o
+Output/*.axf
+Output/*.map
+Output/*.htm
+Output/*.lnp
+Output/*.dep
+*.uvguix.*
+*.uvoptx
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

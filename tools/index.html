@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BMI270 陀螺仪 &amp; 步进电机映射实时上位机</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a30;
+      --card2: #0f1629;
+      --border: #233052;
+      --text: #e6eefc;
+      --muted: #8ea0c6;
+      --cyan: #38bdf8;
+      --amber: #f59e0b;
+      --violet: #a78bfa;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #162244 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1360px; margin: 0 auto; padding: 14px 18px 22px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .title { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-family: ui-monospace, Consolas, monospace;
+      background: #16203a; border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); }
+    .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, select {
+      background: #1a2645; color: var(--text); border: 1px solid #2e406d; border-radius: 8px;
+      padding: 7px 12px; font-size: 13px; cursor: pointer; transition: 0.15s;
+    }
+    button:hover { background: #243560; border-color: var(--cyan); }
+    button.primary { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+
+    .grid-top {
+      display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; margin-bottom: 14px;
+    }
+    @media (max-width: 960px) { .grid-top { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.28);
+    }
+    .card-hd {
+      padding: 10px 14px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.02);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600;
+    }
+    .card-bd { padding: 12px 14px; }
+    canvas { display: block; width: 100%; border-radius: 8px; background: var(--card2); }
+
+    .metrics {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px;
+    }
+    .m-box {
+      background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    }
+    .m-lbl { font-size: 12px; color: var(--muted); }
+    .m-val { font-size: 24px; font-weight: 700; font-family: ui-monospace, Consolas, monospace; margin-top: 2px; }
+    .c-roll { color: var(--cyan); }
+    .c-pitch { color: var(--amber); }
+    .c-yaw { color: var(--violet); }
+
+    .motor-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted);
+    }
+    .motor-stats {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px;
+    }
+    .stat-sm {
+      background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+    }
+    .stat-sm b { display: block; font-size: 17px; color: var(--green); margin-top: 2px; }
+
+    .grid-bot {
+      display: grid; grid-template-columns: 1.45fr 0.55fr; gap: 14px;
+    }
+    @media (max-width: 960px) { .grid-bot { grid-template-columns: 1fr; } }
+
+    .raw-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+    }
+    .raw-box {
+      background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; line-height: 1.65;
+    }
+    .log-box {
+      background: #070b15; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      height: 118px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #93c5fd;
+    }
+    .legend { display: flex; gap: 14px; font-size: 12px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title">
+        <span>BMI270 实时姿态 &amp; 步进电机映射上位机</span>
+        <span class="pill"><span id="conn-dot" class="dot"></span><span id="conn-txt">连接中...</span></span>
+        <span class="pill" id="fps-txt">0 Hz</span>
+      </div>
+      <div class="btns">
+        <button class="primary" onclick="sendCmd('c')">🔄 静止校准零偏 (发 c)</button>
+        <button onclick="sendCmd('z')">🎯 偏航角归零 Yaw=0 (发 z)</button>
+        <button id="pause-btn" onclick="togglePause()">⏸ 暂停波形</button>
+      </div>
+    </div>
+
+    <!-- Top Row: 3D PCB View + Virtual Stepper Motor Dial -->
+    <div class="grid-top">
+      <div class="card">
+        <div class="card-hd">
+          <span>3D 驱动板实时姿态（拿起板子左右倾斜 / 旋转试试）</span>
+          <span style="font-size:12px;color:var(--muted)">红 X · 绿 Y · 蓝 Z</span>
+        </div>
+        <div class="card-bd">
+          <canvas id="cv3d" width="680" height="310"></canvas>
+          <div class="metrics">
+            <div class="m-box">
+              <div class="m-lbl">Roll（左右倾角）</div>
+              <div class="m-val c-roll" id="v-roll">0.00°</div>
+            </div>
+            <div class="m-box">
+              <div class="m-lbl">Pitch（前后倾角）</div>
+              <div class="m-val c-pitch" id="v-pitch">0.00°</div>
+            </div>
+            <div class="m-box">
+              <div class="m-lbl">Yaw（水平偏航角）</div>
+              <div class="m-val c-yaw" id="v-yaw">0.00°</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <span>36HM1503A4 步进电机同步模拟（0.9° · 16细分）</span>
+          <span style="font-size:12px;color:var(--muted)">6400 步/圈</span>
+        </div>
+        <div class="card-bd">
+          <div class="motor-controls">
+            <label>控制轴:
+              <select id="ctrl-axis">
+                <option value="roll" selected>Roll（左右倾角）</option>
+                <option value="pitch">Pitch（前后倾角）</option>
+                <option value="yaw">Yaw（水平转向）</option>
+              </select>
+            </label>
+            <label>倍率:
+              <select id="ctrl-ratio">
+                <option value="1" selected>1:1 跟随</option>
+                <option value="2">2:1 放大</option>
+                <option value="4">4:1 放大</option>
+                <option value="-1">-1:1 自稳反向</option>
+              </select>
+            </label>
+          </div>
+          <canvas id="cvMotor" width="460" height="250"></canvas>
+          <div class="motor-stats">
+            <div class="stat-sm">目标电机角度<b id="m-deg">0.00°</b></div>
+            <div class="stat-sm">目标微步步数 (16细分)<b id="m-steps">0 steps</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Row: Oscilloscope + Raw Sensor & Logs -->
+    <div class="grid-bot">
+      <div class="card">
+        <div class="card-hd">
+          <span>三轴角度实时波形（±90° 自动缩放）</span>
+          <div class="legend">
+            <span><i class="sw" style="background:var(--cyan)"></i>Roll</span>
+            <span><i class="sw" style="background:var(--amber)"></i>Pitch</span>
+            <span><i class="sw" style="background:var(--violet)"></i>Yaw</span>
+          </div>
+        </div>
+        <div class="card-bd">
+          <canvas id="cvWave" width="840" height="215"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd"><span>原始传感器数据 &amp; 串口消息</span></div>
+        <div class="card-bd">
+          <div class="raw-grid">
+            <div class="raw-box">
+              <div style="color:var(--muted)">加速度 Acc (g)</div>
+              <div>X: <span id="r-ax">0.00</span></div>
+              <div>Y: <span id="r-ay">0.00</span></div>
+              <div>Z: <span id="r-az">1.00</span></div>
+            </div>
+            <div class="raw-box">
+              <div style="color:var(--muted)">角速度 Gyr (°/s)</div>
+              <div>X: <span id="r-gx">0.0</span></div>
+              <div>Y: <span id="r-gy">0.0</span></div>
+              <div>Z: <span id="r-gz">0.0</span></div>
+            </div>
+          </div>
+          <div class="log-box" id="log-box">[上位机] 等待 COM36 数据流...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      roll: 0, pitch: 0, yaw: 0,
+      ax: 0, ay: 0, az: 1,
+      gx: 0, gy: 0, gz: 0,
+      paused: false,
+      history: [],
+      maxPts: 240,
+      pktCount: 0,
+      motorAngle: 0
+    };
+
+    function addLog(msg) {
+      const box = document.getElementById("log-box");
+      const div = document.createElement("div");
+      const t = new Date().toTimeString().slice(0, 8);
+      div.textContent = `[${t}] ${msg}`;
+      box.appendChild(div);
+      while (box.children.length > 40) box.removeChild(box.firstChild);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendCmd(c) {
+      try {
+        const res = await fetch(`/cmd?c=${encodeURIComponent(c)}`);
+        const j = await res.json();
+        addLog(j.ok ? `已发送指令 '${c}' 到 STM32` : `发送 '${c}' 失败（串口未连接）`);
+      } catch (e) {
+        addLog(`发送失败: ${e}`);
+      }
+    }
+
+    function togglePause() {
+      state.paused = !state.paused;
+      document.getElementById("pause-btn").textContent = state.paused ? "▶ 继续波形" : "⏸ 暂停波形";
+    }
+
+    // SSE Stream
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      const d = JSON.parse(ev.data);
+      if (d.type === "status") {
+        const dot = document.getElementById("conn-dot");
+        const txt = document.getElementById("conn-txt");
+        dot.classList.toggle("ok", !!d.connected);
+        txt.textContent = d.connected ? `${d.port} 已连接 (115200)` : (d.error || `${d.port} 未连接`);
+      } else if (d.type === "log") {
+        addLog(d.text);
+      } else if (d.type === "imu") {
+        state.roll = d.roll; state.pitch = d.pitch; state.yaw = d.yaw;
+        state.ax = d.ax; state.ay = d.ay; state.az = d.az;
+        state.gx = d.gx; state.gy = d.gy; state.gz = d.gz;
+        state.pktCount++;
+        if (!state.paused) {
+          state.history.push({ r: d.roll, p: d.pitch, y: d.yaw });
+          if (state.history.length > state.maxPts) state.history.shift();
+        }
+        document.getElementById("v-roll").textContent = `${d.roll.toFixed(2)}°`;
+        document.getElementById("v-pitch").textContent = `${d.pitch.toFixed(2)}°`;
+        document.getElementById("v-yaw").textContent = `${d.yaw.toFixed(2)}°`;
+        document.getElementById("r-ax").textContent = d.ax.toFixed(2);
+        document.getElementById("r-ay").textContent = d.ay.toFixed(2);
+        document.getElementById("r-az").textContent = d.az.toFixed(2);
+        document.getElementById("r-gx").textContent = d.gx.toFixed(1);
+        document.getElementById("r-gy").textContent = d.gy.toFixed(1);
+        document.getElementById("r-gz").textContent = d.gz.toFixed(1);
+      }
+    };
+
+    setInterval(() => {
+      document.getElementById("fps-txt").textContent = `${state.pktCount} Hz`;
+      state.pktCount = 0;
+    }, 1000);
+
+    // ==================== 3D PCB CANVAS ====================
+    const cv3d = document.getElementById("cv3d");
+    const ctx3 = cv3d.getContext("2d");
+
+    function rot3D(pt, rollDeg, pitchDeg, yawDeg) {
+      const r = rollDeg * Math.PI / 180;
+      const p = pitchDeg * Math.PI / 180;
+      const y = yawDeg * Math.PI / 180;
+      let [x, yy, z] = pt;
+      // Rotate X (roll)
+      let y1 = yy * Math.cos(r) - z * Math.sin(r);
+      let z1 = yy * Math.sin(r) + z * Math.cos(r);
+      let x1 = x;
+      // Rotate Y (pitch)
+      let x2 = x1 * Math.cos(p) + z1 * Math.sin(p);
+      let z2 = -x1 * Math.sin(p) + z1 * Math.cos(p);
+      let y2 = y1;
+      // Rotate Z (yaw)
+      let x3 = x2 * Math.cos(y) - y2 * Math.sin(y);
+      let y3 = x2 * Math.sin(y) + y2 * Math.cos(y);
+      let z3 = z2;
+      // Tilt camera slightly for nice 3D isometric perspective
+      const cam = -0.58;
+      let yc = y3 * Math.cos(cam) - z3 * Math.sin(cam);
+      let zc = y3 * Math.sin(cam) + z3 * Math.cos(cam);
+      const dist = 520;
+      const scale = dist / (dist - zc);
+      return { x: cv3d.width / 2 + x3 * scale, y: cv3d.height / 2 - yc * scale, z: zc };
+    }
+
+    function drawPoly(pts, fill, stroke) {
+      ctx3.beginPath();
+      pts.forEach((p, i) => i === 0 ? ctx3.moveTo(p.x, p.y) : ctx3.lineTo(p.x, p.y));
+      ctx3.closePath();
+      if (fill) { ctx3.fillStyle = fill; ctx3.fill(); }
+      if (stroke) { ctx3.strokeStyle = stroke; ctx3.lineWidth = 1.5; ctx3.stroke(); }
+    }
+
+    function draw3D() {
+      ctx3.clearRect(0, 0, cv3d.width, cv3d.height);
+      const r = state.roll, p = state.pitch, y = state.yaw;
+      const P = (pt) => rot3D(pt, r, p, y);
+
+      // Subtle reference ring
+      ctx3.strokeStyle = "rgba(148,163,184,0.12)";
+      ctx3.lineWidth = 1;
+      ctx3.beginPath();
+      ctx3.ellipse(cv3d.width / 2, cv3d.height / 2 + 12, 195, 72, 0, 0, Math.PI * 2);
+      ctx3.stroke();
+
+      // PCB Box dimensions: W=220, H=150, T=10
+      const W = 110, H = 75, T = 5;
+      const topV = [[-W,-H,T],[W,-H,T],[W,H,T],[-W,H,T]].map(P);
+      const botV = [[-W,-H,-T],[W,-H,-T],[W,H,-T],[-W,H,-T]].map(P);
+
+      // Sides
+      const sides = [
+        [topV[0], topV[1], botV[1], botV[0]],
+        [topV[1], topV[2], botV[2], botV[1]],
+        [topV[2], topV[3], botV[3], botV[2]],
+        [topV[3], topV[0], botV[0], botV[3]]
+      ];
+      sides.forEach(s => drawPoly(s, "#1f2937", "#475569"));
+      // Top PCB surface (black solder mask + gold border)
+      drawPoly(topV, "#111827", "#eab308");
+
+      // Green 4P Motor Terminal on top edge
+      const term = [[-28, 52, T+12],[28, 52, T+12],[28, 74, T+12],[-28, 74, T+12]].map(P);
+      drawPoly(term, "#16a34a", "#4ade80");
+      // Silver Type-C port on bottom edge
+      const usbc = [[-16, -78, T+8],[16, -78, T+8],[16, -54, T+8],[-16, -54, T+8]].map(P);
+      drawPoly(usbc, "#94a3b8", "#e2e8f0");
+      // STM32 Chip (left)
+      const mcu = [[-82, -16, T+3],[-42, -16, T+3],[-42, 24, T+3],[-82, 24, T+3]].map(P);
+      drawPoly(mcu, "#1e293b", "#f59e0b");
+      // BMI270 Chip (center)
+      const imu = [[-10, 6, T+4],[10, 6, T+4],[10, 24, T+4],[-10, 24, T+4]].map(P);
+      drawPoly(imu, "#0284c7", "#38bdf8");
+
+      // 3D Axes from board center
+      const O = P([0, 0, T + 2]);
+      const axes = [
+        { to: P([135, 0, T + 2]), col: "#ef4444", lbl: "+X" },
+        { to: P([0, 115, T + 2]), col: "#22c55e", lbl: "+Y" },
+        { to: P([0, 0, 95]),      col: "#38bdf8", lbl: "+Z" }
+      ];
+      axes.forEach(a => {
+        ctx3.beginPath(); ctx3.moveTo(O.x, O.y); ctx3.lineTo(a.to.x, a.to.y);
+        ctx3.strokeStyle = a.col; ctx3.lineWidth = 2.6; ctx3.stroke();
+        ctx3.fillStyle = a.col; ctx3.font = "bold 13px Consolas, monospace";
+        ctx3.fillText(a.lbl, a.to.x + 5, a.to.y + 4);
+      });
+    }
+
+    // ==================== VIRTUAL STEPPER MOTOR DIAL ====================
+    const cvM = document.getElementById("cvMotor");
+    const ctxM = cvM.getContext("2d");
+
+    function drawMotor() {
+      const axis = document.getElementById("ctrl-axis").value;
+      const ratio = parseFloat(document.getElementById("ctrl-ratio").value);
+      const srcAngle = state[axis];
+      const targetAngle = srcAngle * ratio;
+      // Smooth follow animation
+      state.motorAngle += (targetAngle - state.motorAngle) * 0.25;
+
+      const steps = Math.round(targetAngle * (6400 / 360));
+      document.getElementById("m-deg").textContent = `${targetAngle.toFixed(2)}°`;
+      document.getElementById("m-steps").textContent = `${steps} steps`;
+
+      ctxM.clearRect(0, 0, cvM.width, cvM.height);
+      const cx = cvM.width / 2, cy = cvM.height / 2 + 4, R = 96;
+
+      // Outer 36mm pancake motor body
+      ctxM.beginPath(); ctxM.arc(cx, cy, R, 0, Math.PI * 2);
+      ctxM.fillStyle = "#1e293b"; ctxM.fill();
+      ctxM.strokeStyle = "#64748b"; ctxM.lineWidth = 3; ctxM.stroke();
+
+      // Tick marks every 15 deg
+      for (let d = 0; d < 360; d += 15) {
+        const rad = (d - 90) * Math.PI / 180;
+        const r1 = d % 45 === 0 ? R - 14 : R - 8;
+        ctxM.beginPath();
+        ctxM.moveTo(cx + Math.cos(rad) * r1, cy + Math.sin(rad) * r1);
+        ctxM.lineTo(cx + Math.cos(rad) * (R - 2), cy + Math.sin(rad) * (R - 2));
+        ctxM.strokeStyle = d % 90 === 0 ? "#38bdf8" : "#475569";
+        ctxM.lineWidth = d % 90 === 0 ? 2.2 : 1.2;
+        ctxM.stroke();
+      }
+
+      // Sweep arc from 0 deg to current motor angle
+      const startRad = -Math.PI / 2;
+      const endRad = startRad + state.motorAngle * Math.PI / 180;
+      ctxM.beginPath();
+      ctxM.arc(cx, cy, R - 22, startRad, endRad, state.motorAngle < 0);
+      ctxM.strokeStyle = "rgba(34, 197, 94, 0.7)";
+      ctxM.lineWidth = 8;
+      ctxM.stroke();
+
+      // Rotating pointer (D-shaft indicator)
+      ctxM.save();
+      ctxM.translate(cx, cy);
+      ctxM.rotate(state.motorAngle * Math.PI / 180);
+      ctxM.beginPath();
+      ctxM.moveTo(0, 14); ctxM.lineTo(0, -(R - 18));
+      ctxM.strokeStyle = "#22c55e"; ctxM.lineWidth = 4; ctxM.lineCap = "round"; ctxM.stroke();
+      ctxM.beginPath(); ctxM.arc(0, -(R - 18), 5, 0, Math.PI * 2);
+      ctxM.fillStyle = "#4ade80"; ctxM.fill();
+      // Center shaft
+      ctxM.beginPath(); ctxM.arc(0, 0, 16, 0, Math.PI * 2);
+      ctxM.fillStyle = "#cbd5e1"; ctxM.fill();
+      ctxM.fillStyle = "#334155"; ctxM.fillRect(-10, -16, 20, 6); // D-flat
+      ctxM.restore();
+
+      // Cardinal angle labels
+      ctxM.fillStyle = "#94a3b8"; ctxM.font = "12px Consolas, monospace"; ctxM.textAlign = "center";
+      ctxM.fillText("0°", cx, cy - R - 8);
+      ctxM.fillText("+90°", cx + R + 22, cy + 4);
+      ctxM.fillText("-90°", cx - R - 22, cy + 4);
+    }
+
+    // ==================== WAVEFORM OSCILLOSCOPE ====================
+    const cvW = document.getElementById("cvWave");
+    const ctxW = cvW.getContext("2d");
+
+    function drawWave() {
+      const W = cvW.width, H = cvW.height;
+      ctxW.clearRect(0, 0, W, H);
+
+      // Compute dynamic scale (>= 45 deg)
+      let maxAbs = 45;
+      for (const pt of state.history) {
+        maxAbs = Math.max(maxAbs, Math.abs(pt.r), Math.abs(pt.p), Math.abs(pt.y));
+      }
+      const scaleMax = Math.ceil(maxAbs / 30) * 30;
+
+      // Grid
+      ctxW.strokeStyle = "rgba(148,163,184,0.14)";
+      ctxW.lineWidth = 1;
+      ctxW.font = "11px Consolas, monospace";
+      ctxW.fillStyle = "#64748b";
+      [-1, -0.5, 0, 0.5, 1].forEach(f => {
+        const y = H / 2 - f * (H / 2 - 14);
+        ctxW.beginPath(); ctxW.moveTo(42, y); ctxW.lineTo(W - 8, y); ctxW.stroke();
+        ctxW.fillText(`${(f * scaleMax).toFixed(0)}°`, 4, y + 4);
+      });
+
+      const series = [
+        { k: "r", col: "#38bdf8" },
+        { k: "p", col: "#f59e0b" },
+        { k: "y", col: "#a78bfa" }
+      ];
+      const n = state.history.length;
+      if (n < 2) return;
+      const dx = (W - 54) / (state.maxPts - 1);
+      series.forEach(s => {
+        ctxW.beginPath();
+        state.history.forEach((pt, i) => {
+          const x = 44 + i * dx;
+          const y = H / 2 - (pt[s.k] / scaleMax) * (H / 2 - 14);
+          if (i === 0) ctxW.moveTo(x, y); else ctxW.lineTo(x, y);
+        });
+        ctxW.strokeStyle = s.col; ctxW.lineWidth = 2; ctxW.stroke();
+      });
+    }
+
+    function loop() {
+      draw3D();
+      drawMotor();
+      drawWave();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
