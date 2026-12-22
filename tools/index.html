@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BMI270 陀螺仪 &amp; 步进电机映射实时上位机</title>
+  <title>实时上位机</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -126,7 +126,6 @@
   <div class="wrap">
     <div class="topbar">
       <div class="title">
-        <span>BMI270 实时姿态 &amp; 步进电机映射上位机</span>
         <span class="pill"><span id="conn-dot" class="dot"></span><span id="conn-txt">连接中...</span></span>
         <select id="port-sel" onchange="switchPort(this.value)" style="padding:4px 8px;font-size:12px;">
           <option value="AUTO">自动识别 CH340</option>
@@ -378,13 +377,20 @@
       let x3 = x2 * Math.cos(y) - y2 * Math.sin(y);
       let y3 = x2 * Math.sin(y) + y2 * Math.cos(y);
       let z3 = z2;
-      // Tilt camera slightly for nice 3D isometric perspective
-      const cam = -0.58;
-      let yc = y3 * Math.cos(cam) - z3 * Math.sin(cam);
-      let zc = y3 * Math.sin(cam) + z3 * Math.cos(cam);
-      const dist = 520;
-      const scale = dist / (dist - zc);
-      return { x: cv3d.width / 2 + x3 * scale, y: cv3d.height / 2 - yc * scale, z: zc };
+
+      // Isometric camera: azimuth -18 deg, elevation +28 deg
+      // Board lies flat horizontally (+X right, +Y forward into screen, +Z vertical UP!)
+      const az = -0.32;
+      const el =  0.49;
+      let xa = x3 * Math.cos(az) - y3 * Math.sin(az);
+      let ya = x3 * Math.sin(az) + y3 * Math.cos(az);
+      let za = z3;
+
+      let screenUp = za * Math.cos(el) + ya * Math.sin(el);
+      let depth    = ya * Math.cos(el) - za * Math.sin(el);
+      const dist   = 560;
+      const scale  = dist / (dist + depth);
+      return { x: cv3d.width / 2 + xa * scale, y: cv3d.height / 2 + 18 - screenUp * scale, z: depth };
     }
 
     function drawPoly(pts, fill, stroke) {
@@ -437,12 +443,12 @@
       const imu = [[-10, 6, T+4],[10, 6, T+4],[10, 24, T+4],[-10, 24, T+4]].map(P);
       drawPoly(imu, "#0284c7", "#38bdf8");
 
-      // 3D Axes from board center
+      // 3D Axes from board center (+X right on PCB, +Y forward on PCB, +Z vertical UP!)
       const O = P([0, 0, T + 2]);
       const axes = [
         { to: P([135, 0, T + 2]), col: "#ef4444", lbl: "+X" },
         { to: P([0, 115, T + 2]), col: "#22c55e", lbl: "+Y" },
-        { to: P([0, 0, 95]),      col: "#38bdf8", lbl: "+Z" }
+        { to: P([0, 0, 110]),     col: "#38bdf8", lbl: "+Z" }
       ];
       axes.forEach(a => {
         ctx3.beginPath(); ctx3.moveTo(O.x, O.y); ctx3.lineTo(a.to.x, a.to.y);
