@@ -35,6 +35,7 @@ static ctrl_axis_t s_axis       = AXIS_ROLL;
 static float       s_ratio      = DEFAULT_RATIO;
 static float       s_last_cmd_deg = 0.0f;
 static uint8_t     s_spread     = 0U;
+static uint8_t     s_trim_mode  = 0U; /* 1 = motor center jog mode (pause IMU follow) */
 
 static float get_rel_roll(void)  { return s_roll  - s_zero_roll;  }
 static float get_rel_pitch(void) { return s_pitch - s_zero_pitch; }
@@ -131,6 +132,20 @@ static void save_settings_to_flash(void)
     if (bsp_flash_save_cal(&cal) == 0) {
         printf("[CFG] Settings saved to Flash (Axis=%s Ratio=%.1f)\n", get_axis_name(), s_ratio);
     }
+}
+
+static void jog_motor_deg(float delta_deg)
+{
+    float steps_per_deg = (MOTOR_FULL_STEPS * (float)tmc2209_get_microsteps()) / 360.0f;
+    int32_t delta_steps = (int32_t)(delta_deg * steps_per_deg);
+    if (delta_steps == 0) {
+        delta_steps = (delta_deg > 0.0f) ? 1 : -1;
+    }
+    s_trim_mode = 1U;
+    tmc2209_enable(1U);
+    tmc2209_set_target_step(tmc2209_get_target_step() + delta_steps);
+    printf("\n[TRIM] Motor jog %+.1f deg (%+ld steps), target=%ld (IMU paused)\n",
+           delta_deg, (long)delta_steps, (long)tmc2209_get_target_step());
 }
 
 static void run_step_test(void)
@@ -238,17 +253,40 @@ int main(void)
 
         if (ch == 's' || ch == 'S') {
             printf("\n");
+            s_trim_mode = 0U;
             calibrate_stationary_zero(1U);
         } else if (ch == 'c' || ch == 'C') {
             printf("\n");
+            s_trim_mode = 0U;
             calibrate_stationary_zero(0U);
         } else if (ch == 'z' || ch == 'Z') {
             s_zero_roll  = s_roll;
             s_zero_pitch = s_pitch;
             s_yaw        = 0.0f;
             s_last_cmd_deg = 0.0f;
+            s_trim_mode  = 0U;
             tmc2209_set_current_step(0);
             printf("\n[CMD] Quick zeroed! Roll=0 Pitch=0 Yaw=0 Step=0\n");
+        } else if (ch == '[') {
+            jog_motor_deg(-5.0f);
+        } else if (ch == ']') {
+            jog_motor_deg(+5.0f);
+        } else if (ch == '-') {
+            jog_motor_deg(-1.0f);
+        } else if (ch == '+') {
+            jog_motor_deg(+1.0f);
+        } else if (ch == '<') {
+            jog_motor_deg(-0.2f);
+        } else if (ch == '>') {
+            jog_motor_deg(+0.2f);
+        } else if (ch == '0') {
+            s_trim_mode    = 0U;
+            s_last_cmd_deg = 0.0f;
+            tmc2209_set_current_step(0);
+            printf("\n[TRIM] Motor center LOCKED as 0 deg! Resuming +/-15 deg IMU follow.\n");
+        } else if (ch == 'j' || ch == 'J') {
+            s_trim_mode = s_trim_mode ? 0U : 1U;
+            printf("\n[TRIM] Center trim mode -> %s\n", s_trim_mode ? "ON (IMU paused)" : "OFF (IMU follow)");
         } else if (ch == 'd' || ch == 'D') {
             printf("\n");
             tmc2209_print_diag();
@@ -292,27 +330,29 @@ int main(void)
 
             s_roll  = 0.98f * (s_roll  + s.gx_dps * dt) + 0.02f * acc_roll;
             s_pitch = 0.98f * (s_pitch + s.gy_dps * dt) + 0.02f * acc_pitch;
-            if (fabsf(s.gz_dps) > 0.15f) {
+            if (fabsf(s.gz_dps) > 0.50f) {
                 s_yaw += s.gz_dps * dt;
             }
 
-            /* Clamp relative angle to [-15, +15] deg; hold at +/-15 deg if exceeded */
-            rel_deg = get_active_rel_angle();
-            at_limit = 0U;
-            if (rel_deg > ANGLE_LIMIT_DEG) {
-                rel_deg  = ANGLE_LIMIT_DEG;
-                at_limit = 1U;
-            } else if (rel_deg < -ANGLE_LIMIT_DEG) {
-                rel_deg  = -ANGLE_LIMIT_DEG;
-                at_limit = 1U;
-            }
-            cmd_deg = rel_deg * s_ratio;
+            /* Only follow IMU when not in motor center-trim mode */
+            if (!s_trim_mode) {
+                rel_deg = get_active_rel_angle();
+                at_limit = 0U;
+                if (rel_deg > ANGLE_LIMIT_DEG) {
+                    rel_deg  = ANGLE_LIMIT_DEG;
+                    at_limit = 1U;
+                } else if (rel_deg < -ANGLE_LIMIT_DEG) {
+                    rel_deg  = -ANGLE_LIMIT_DEG;
+                    at_limit = 1U;
+                }
+                cmd_deg = rel_deg * s_ratio;
 
-            if ((fabsf(cmd_deg - s_last_cmd_deg) >= ANGLE_DEADBAND) ||
-                (at_limit && (cmd_deg != s_last_cmd_deg))) {
-                s_last_cmd_deg = cmd_deg;
-                steps_per_deg  = (MOTOR_FULL_STEPS * (float)tmc2209_get_microsteps()) / 360.0f;
-                tmc2209_set_target_step((int32_t)(cmd_deg * steps_per_deg));
+                if ((fabsf(cmd_deg - s_last_cmd_deg) >= ANGLE_DEADBAND) ||
+                    (at_limit && (cmd_deg != s_last_cmd_deg))) {
+                    s_last_cmd_deg = cmd_deg;
+                    steps_per_deg  = (MOTOR_FULL_STEPS * (float)tmc2209_get_microsteps()) / 360.0f;
+                    tmc2209_set_target_step((int32_t)(cmd_deg * steps_per_deg));
+                }
             }
 
             tmc2209_update_200hz();

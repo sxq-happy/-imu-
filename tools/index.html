@@ -54,6 +54,13 @@
       background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.5);
     }
     .lim-badge.show { display: inline-block; }
+    .trim-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px;
+      padding: 8px 10px; border-radius: 8px; background: var(--card2); border: 1px solid var(--border);
+    }
+    .trim-bar button { padding: 5px 9px; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+    .trim-bar button.ok { background: #16a34a; border-color: #4ade80; font-weight: 700; }
+    .trim-bar button.ok:hover { background: #15803d; }
 
     .grid-top {
       display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; margin-bottom: 14px;
@@ -143,7 +150,10 @@
       <div class="card">
         <div class="card-hd">
           <span>3D 驱动板实时姿态（拿起板子左右倾斜 / 旋转试试）</span>
-          <span style="font-size:12px;color:var(--muted)">红 X · 绿 Y · 蓝 Z</span>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input id="lock-yaw" type="checkbox" checked style="accent-color:#38bdf8;" />
+            🔒 锁定偏航视角（防 3D 旋转）
+          </label>
         </div>
         <div class="card-bd">
           <canvas id="cv3d" width="680" height="310"></canvas>
@@ -184,6 +194,16 @@
           <div class="motor-stats">
             <div class="stat-sm">限幅后电机角度<b id="m-deg">0.00°</b></div>
             <div class="stat-sm">STM32 实测步数 (当前/目标)<b id="m-steps">0 / 0</b></div>
+          </div>
+          <div class="trim-bar">
+            <span style="font-size:12px;color:var(--muted);width:100%;">⚙️ 电机机械中位微调（点动时暂停陀螺仪跟随）：</span>
+            <button onclick="sendCmd('[')">⏪ -5°</button>
+            <button onclick="sendCmd('-')">◀ -1°</button>
+            <button onclick="sendCmd('<')">-0.2°</button>
+            <button onclick="sendCmd('>')">+0.2°</button>
+            <button onclick="sendCmd('+')">+1° ▶</button>
+            <button onclick="sendCmd(']')">+5° ⏩</button>
+            <button class="ok" onclick="sendCmd('0')">✅ 设为电机中位(0°)并恢复跟随</button>
           </div>
         </div>
       </div>
@@ -377,7 +397,8 @@
 
     function draw3D() {
       ctx3.clearRect(0, 0, cv3d.width, cv3d.height);
-      const r = state.roll, p = state.pitch, y = state.yaw;
+      const lockYaw = document.getElementById("lock-yaw").checked;
+      const r = state.roll, p = state.pitch, y = lockYaw ? 0 : state.yaw;
       const P = (pt) => rot3D(pt, r, p, y);
 
       // Subtle reference ring
